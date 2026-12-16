@@ -1,0 +1,11 @@
+{
+  "formatVersion": 1,
+  "environment": {
+    "DSH_CLIENT_COMMIT_HASH": "b6105a4",
+    "DSH_CLIENT_VERSION": "0.1.6-alpha.1"
+  },
+  "artifacts": {
+    "fileCount": 238,
+    "sha256": "1bc9ff5a5f3a7900f8c20f865b86357d6fa151c5ea0f66c35e8c7ddc8052e1dc"
+  }
+}

@@ -1,0 +1,27 @@
+<svg viewBox="0 0 88 88" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="yw-order-plate" x1="18%" y1="8%" x2="86%" y2="96%">
+      <stop offset="0" stop-color="#7ad4f0"/>
+      <stop offset="0.42" stop-color="#14afe7"/>
+      <stop offset="1" stop-color="#0d6f96"/>
+    </linearGradient>
+    <linearGradient id="yw-order-sheen" x1="50%" y1="0" x2="50%" y2="55%">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="yw-order-ink" x1="20%" y1="10%" x2="80%" y2="90%">
+      <stop offset="0" stop-color="#f7fdff"/>
+      <stop offset="1" stop-color="#d7eef8"/>
+    </linearGradient>
+  </defs>
+  <path d="M44 6 L76 24.5 L76 63.5 L44 82 L12 63.5 L12 24.5 Z" fill="url(#yw-order-plate)"/>
+  <path d="M44 14 L68 28 L68 60 L44 74 L20 60 L20 28 Z" fill="none" stroke="#fff" stroke-opacity="0.38" stroke-width="1.6"/>
+  <path d="M44 6 L76 24.5 L76 63.5 L44 82 L12 63.5 L12 24.5 Z" fill="url(#yw-order-sheen)"/>
+  <g fill="url(#yw-order-ink)" stroke="url(#yw-order-ink)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 24 H56 V62 H24 Z" stroke="none"/>
+    <path d="M32 34 H48 M32 42 H48 M32 50 H42" fill="none" stroke="#0d6f96" stroke-width="2.4"/>
+    <path d="M56 46 H68 L64 58 H52" fill="none" stroke-width="2.6"/>
+    <circle cx="56" cy="62" r="3.2" stroke="none"/>
+    <circle cx="66" cy="62" r="3.2" stroke="none"/>
+  </g>
+</svg>
