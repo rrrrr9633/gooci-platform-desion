@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+release_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+if [ -n "${DSH_ENV_FILE:-}" ]; then
+  exec "$release_dir/runtime/bin/node" --env-file="$DSH_ENV_FILE" "$release_dir/bin/entry.mjs" "$@"
+fi
+exec "$release_dir/runtime/bin/node" "$release_dir/bin/entry.mjs" "$@"

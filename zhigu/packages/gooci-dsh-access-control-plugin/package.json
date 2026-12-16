@@ -1,0 +1,59 @@
+{
+  "name": "@gooci/dsh-access-control-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./runtime": "./src/runtime.mjs",
+    "./presets": "./src/presets.mjs",
+    "./sessions": "./src/sessions.mjs",
+    "./package.json": "./package.json",
+    "./client": "./lib/client.js",
+    "./host": "./src/host.mjs",
+    "./mcp": "./src/mcp.mjs"
+  },
+  "dependencies": {
+    "@gooci/dsh-storage": "workspace:*",
+    "@gooci/dsh-auth-plugin": "workspace:*",
+    "@gooci/dsh-analytics-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-agent-preset-registry": "0.2.1-alpha.2",
+    "@deepseek-ai/dsh-mcp-client": "0.2.1-alpha.2",
+    "@deepseek-ai/dsh-api-session-controller": "0.2.1-alpha.2",
+    "@deepseek-ai/dsh-scope": "0.2.1-alpha.2",
+    "js-yaml": "^4.3.2",
+    "@deepseek-ai/cordis-plugin-include": "*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "link:../../../ai-hub/vendor/cordis",
+    "@deepseek-ai/dsh-agent-preset-registry": "link:../../../ai-hub/packages/preset/agent-preset-registry",
+    "@deepseek-ai/dsh-mcp-client": "link:../../../ai-hub/packages/mcp/mcp-client",
+    "@deepseek-ai/dsh-api-session-controller": "link:../../../ai-hub/packages/api/session-controller",
+    "@deepseek-ai/dsh-scope": "link:../../../ai-hub/packages/core/scope",
+    "js-yaml": "link:../../../ai-hub/packages/preset/agent-presets/node_modules/js-yaml",
+    "@deepseek-ai/cordis-plugin-include": "link:../../../ai-hub/vendor/include"
+  },
+  "files": [
+    "src",
+    "lib/client.js",
+    "scripts"
+  ],
+  "scripts": {
+    "build": "node scripts/build-client.mjs"
+  },
+  "dsh": {
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-client-file-upload"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-api-gateway/client"
+      ],
+      "platform": "web"
+    }
+  }
+}

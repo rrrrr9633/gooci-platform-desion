@@ -1,0 +1,8 @@
+# P0 acceptance only: use an already-cached base when production registry access is unavailable.
+# Build context contains runtime-worker.jar and the verified Linux JDK under tools/.
+FROM docker.m.daocloud.io/library/debian:bookworm-slim
+COPY tools/jdk-25.0.5+8 /opt/java25
+COPY runtime-worker.jar /opt/runtime/runtime-worker.jar
+ENV JAVA_HOME=/opt/java25
+USER 10001:10001
+ENTRYPOINT ["/opt/java25/bin/java","--enable-native-access=ALL-UNNAMED","-Xms16m","-Xmx128m","-XX:ActiveProcessorCount=2","-Duser.home=/tmp","-Djava.io.tmpdir=/tmp","-jar","/opt/runtime/runtime-worker.jar"]

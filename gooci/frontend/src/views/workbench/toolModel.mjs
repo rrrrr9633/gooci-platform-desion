@@ -1,10 +1,13 @@
 export const titles = ['基础工具', 'AI 工具', '个人自研', '企业自研']
 export const reviewText = { PENDING: '待审核', APPROVED: '已通过', REJECTED: '已驳回' }
 
+// 展示分组独立于经典版的启动路由，智谷不走经典版入口。
+const aiProducts = new Map([['AI_ZHIGU', '智谷 AI'], ['AI_HUB', 'GOOCI AI']])
+
 export function sourceOf(tool, aiCodes) {
   if (tool.personal) return titles[2]
   if (tool.authorId || tool.appKind === 'TENANT') return titles[3]
-  return aiCodes.has(tool.appCode) ? titles[1] : titles[0]
+  return aiProducts.has(tool.appCode) || aiCodes.has(tool.appCode) ? titles[1] : titles[0]
 }
 
 // 工具服务提供授权与归属，旧工作台目录提供来源和已配置的启动方式。
@@ -12,7 +15,13 @@ export function catalog(tools, apps, aiCodes) {
   const entries = new Map(apps.map(a => [a.appCode, a]))
   return tools.map(t => {
     const app = { ...entries.get(t.appCode), ...t }
-    return { ...app, source: sourceOf(app, aiCodes) }
+    const source = sourceOf(app, aiCodes)
+    if (source === titles[1] && aiProducts.has(t.appCode)) {
+      app.appName = aiProducts.get(t.appCode)
+      // 工具列表决定可见范围，工作台目录提供启动状态。
+      app.online = t.online === true
+    }
+    return { ...app, source }
   })
 }
 
@@ -27,7 +36,13 @@ export function homeGroups(tools, apps, reviews, aiCodes) {
     }
     return true
   })
-  return titles.map(label => ({ label, apps: rows.filter(t => t.source === label) })).filter(g => g.apps.length)
+  const order = [...aiProducts.keys()]
+  const rank = app => aiProducts.has(app.appCode) ? order.indexOf(app.appCode) : order.length
+  return titles.map(label => {
+    const apps = rows.filter(t => t.source === label)
+    if (label === titles[1]) apps.sort((a, b) => rank(a) - rank(b))
+    return { label, apps }
+  }).filter(g => g.apps.length)
 }
 
 export function filterCatalog(rows, source, keyword) {

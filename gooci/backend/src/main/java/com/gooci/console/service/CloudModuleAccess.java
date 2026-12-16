@@ -43,6 +43,32 @@ public class CloudModuleAccess {
 
     // Callers must derive userId from an authenticated identity, never a request field.
     List<String> accountModules(String userId, String deploymentId) {
+        // 签发、兑换和权限复查都按部署所属企业重新计算。无有效成员或未开通不能退回旧授权。
+        var policies = jdbc.query("""
+                SELECT p.service,p.zhigu,p.classic,p.default_version
+                FROM gooci_console.tm_sys_user u
+                JOIN gooci_console.tm_enter e ON e.id=u.ts_enter_id AND e.hold_flag='0' AND e.is_delete='0'
+                JOIN gooci_console.tm_cloud_deployment d ON d.ts_enter_id=e.id
+                CROSS JOIN LATERAL gooci_console.ai_effective(e.id,u.id) p
+                WHERE u.id=? AND u.is_delete='0' AND d.deployment_id=?
+                """, (rs,n) -> new ToolAccess.Effective(rs.getString(1),rs.getBoolean(2),
+                        rs.getBoolean(3),rs.getString(4)), userId,deploymentId);
+        if (policies.size()!=1) return List.of();
+        var rights = policies.getFirst();
+        if (!"LEGACY".equals(rights.service())) {
+            if (!rights.zhigu() && !rights.classic()) return List.of();
+            var online = jdbc.queryForList("""
+                    SELECT DISTINCT o.app_code FROM gooci_console.tm_cloud_deployment d
+                    JOIN gooci_console.tm_app_open o ON o.ts_enter_id=d.ts_enter_id
+                    JOIN gooci_console.tm_sys_user u ON u.ts_enter_id=d.ts_enter_id
+                    WHERE d.deployment_id=? AND u.id=? AND u.is_delete='0'
+                      AND o.is_delete='0' AND o.hide_flag='0' ORDER BY o.app_code
+                    """,String.class,deploymentId,userId);
+            return online.stream().filter(code -> ToolAccess.ZHIGU_APP.equals(code)
+                            ? rights.zhigu() : rights.classic() && AiFamily.member(code))
+                    .filter(code -> !registry.local() || localModules.isEmpty() || localModules.contains(code))
+                    .toList();
+        }
         List<String> granted = aiCodes(jdbc.queryForList(JoinColumns.sql(jdbc, """
                 SELECT DISTINCT o.APP_CODE FROM TM_SYS_USER u
                 JOIN TM_ENTER e ON {e.ID} = u.TS_ENTER_ID AND e.IS_DELETE = '0'

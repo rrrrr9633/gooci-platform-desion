@@ -5,14 +5,18 @@
       <span>厂商运营台</span>
     </header>
     <div class="box">
-      <h2>登录运营台</h2>
+      <h2>运营登录</h2>
       <p class="sub">与企业工作台分开。这里配置客服电话、企业模块与申请。</p>
       <el-form :model="form" @submit.prevent="submit">
-        <el-form-item><el-input v-model="form.loginName" placeholder="账号" size="large" /></el-form-item>
-        <el-form-item><el-input v-model="form.loginPassword" type="password" show-password placeholder="密码" size="large" /></el-form-item>
-        <el-button type="primary" size="large" style="width:100%" :loading="loading" @click="submit">登录</el-button>
+        <el-form-item>
+          <el-input v-model.trim="form.loginName" placeholder="账号" autocomplete="username" size="large" />
+        </el-form-item>
+        <el-form-item>
+          <el-input v-model="form.loginPassword" type="password" show-password placeholder="密码" autocomplete="current-password" size="large" />
+        </el-form-item>
+        <el-button type="primary" native-type="submit" size="large" :loading="loading"
+          :disabled="!form.loginName || !form.loginPassword" style="width: 100%">登录</el-button>
       </el-form>
-      <p class="hint">演示账号 ops / GooCi@2026</p>
     </div>
   </div>
 </template>
@@ -25,14 +29,15 @@ import opsHttp from '../../api/opsHttp'
 
 const router = useRouter()
 const loading = ref(false)
-const form = reactive({ loginName: 'ops', loginPassword: 'GooCi@2026' })
+const form = reactive({ loginName: '', loginPassword: '' })
 
 async function submit() {
+  if (loading.value || !form.loginName || !form.loginPassword) return
   loading.value = true
   try {
     const data = await opsHttp.post('/auth/login', form)
     localStorage.setItem('gooci-ops-token', data.token)
-    router.push('/ops/home')
+    await router.push('/ops/home')
   } finally {
     loading.value = false
   }
@@ -40,25 +45,24 @@ async function submit() {
 </script>
 
 <style scoped>
-.login-page { height: 100%; background: linear-gradient(180deg, #d7f0f8, #fff); }
+.login-page { min-height: 100%; background: linear-gradient(180deg, #d7f0f8, #fff); }
 .ops-login-bar {
-  height: 56px;
-  background: var(--gooci-header);
-  color: #fff;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 20px;
+  gap: 16px;
+  padding: 16px 32px;
+  background: var(--gooci-primary);
+  color: #fff;
 }
 .box {
-  width: 380px;
-  margin: 80px auto;
+  box-sizing: border-box;
+  width: min(400px, calc(100% - 32px));
+  margin: 10vh auto 0;
+  padding: 36px;
   background: #fff;
-  padding: 32px;
   border-radius: 12px;
-  box-shadow: 0 12px 32px #3ba8d01a;
+  box-shadow: 0 10px 36px rgb(25 85 114 / 10%);
 }
-h2 { margin: 0 0 8px; }
-.sub { color: #88a; font-size: 13px; margin: 0 0 20px; line-height: 1.6; }
-.hint { margin-top: 16px; color: #88a; font-size: 12px; text-align: center; }
+h2 { margin: 0 0 8px; font-size: 20px; }
+.sub { color: #63758a; font-size: 13px; margin: 0 0 20px; line-height: 1.6; }
 </style>

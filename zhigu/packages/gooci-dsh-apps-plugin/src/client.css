@@ -1,0 +1,23 @@
+.gooci-apps-page{display:flex;flex-direction:column;gap:24px;box-sizing:border-box;height:100%;overflow:auto;padding:28px clamp(24px,4vw,48px) 48px;color:var(--dsw-alias-label-primary);font-size:14px;line-height:22px}
+.gooci-apps-page>*{width:100%;max-width:960px;margin-inline:auto;box-sizing:border-box}
+.gooci-apps-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.gooci-apps-header h1{font-size:20px;line-height:28px;font-weight:500;margin:0}
+.gooci-apps-header p{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);margin:4px 0 0}
+.gooci-apps-header .gooci-apps-back{margin:0 0 12px -10px;color:var(--dsw-alias-label-secondary)}
+.gooci-apps-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none}
+.gooci-apps-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px}
+.gooci-apps-card{display:flex;align-items:center;gap:16px;min-width:0;min-height:112px;padding:20px;text-align:left;font:inherit;color:var(--dsw-alias-label-primary);border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-base);cursor:pointer}
+.gooci-apps-card:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.gooci-apps-card:active{background:var(--dsw-alias-interactive-bg-active)}
+.gooci-apps-card-icon{display:flex;align-items:center;justify-content:center;width:44px;height:44px;flex:none;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
+.gooci-apps-card-copy{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.gooci-apps-card-copy strong{font-size:15px;font-weight:500}
+.gooci-apps-card-copy>span{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.gooci-apps-card>svg{flex:none;color:var(--dsw-alias-label-tertiary)}
+.gooci-apps-tabs{align-self:flex-start;max-width:440px;margin-left:max(0px,calc((100% - 960px)/2))}
+.gooci-apps-content{min-width:0}
+.gooci-apps-empty{display:flex;align-items:center;flex-direction:column;gap:8px;padding:64px 24px;text-align:center;color:var(--dsw-alias-label-secondary)}
+.gooci-apps-empty p{margin:8px 0 0}.gooci-apps-empty small{color:var(--dsw-alias-label-tertiary)}
+.gooci-apps-card:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:3px}
+.gooci-apps-select{display:inline-flex;min-width:0}.gooci-apps-select-trigger{justify-content:space-between!important;gap:12px!important;min-width:120px;max-width:100%;width:100%}.gooci-apps-select-trigger>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gooci-apps-select-trigger>svg{flex:none}
+@media(max-width:640px){.gooci-apps-page{padding:20px 16px 32px}.gooci-apps-header{flex-wrap:wrap}.gooci-apps-tabs{max-width:100%}.gooci-apps-card{padding:16px}}

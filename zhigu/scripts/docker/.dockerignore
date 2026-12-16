@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!entrypoint
+!healthcheck.mjs
+!network.mjs
+!gooci-dsh-linux-x64/
+!gooci-dsh-linux-x64/**

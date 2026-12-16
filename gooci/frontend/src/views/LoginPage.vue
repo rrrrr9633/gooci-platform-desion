@@ -3,14 +3,17 @@
     <SiteHeader />
     <div class="box">
       <BrandLogo />
-      <h2>登录工作台</h2>
+      <h2>工作台登录</h2>
       <el-form :model="form" @submit.prevent="submit">
-        <el-form-item><el-input v-model="form.loginName" placeholder="账号" size="large" /></el-form-item>
-        <el-form-item><el-input v-model="form.loginPassword" type="password" show-password placeholder="密码" size="large" /></el-form-item>
-        <el-button type="primary" size="large" style="width:100%" :loading="loading" @click="submit">登录</el-button>
+        <el-form-item>
+          <el-input v-model.trim="form.loginName" placeholder="账号" autocomplete="username" size="large" />
+        </el-form-item>
+        <el-form-item>
+          <el-input v-model="form.loginPassword" type="password" show-password placeholder="密码" autocomplete="current-password" size="large" />
+        </el-form-item>
+        <el-button type="primary" native-type="submit" size="large" :loading="loading"
+          :disabled="!form.loginName || !form.loginPassword" style="width: 100%">登录</el-button>
       </el-form>
-      <p class="hint">演示账号 admin / GooCi@2026</p>
-      <p class="hint"><router-link to="/register">企业 / 个人注册</router-link></p>
     </div>
   </div>
 </template>
@@ -26,21 +29,22 @@ const session = useSessionStore()
 const router = useRouter()
 const route = useRoute()
 const loading = ref(false)
-const form = reactive({ loginName: 'admin', loginPassword: 'GooCi@2026' })
+const form = reactive({ loginName: '', loginPassword: '' })
 
 onMounted(async () => {
   try {
     await session.loadSite()
-  } catch (error) {
-    /* 后端未启动时仍可填写登录 */
+  } catch {
+    // Site metadata is optional; keep the login form available.
   }
 })
 
 async function submit() {
+  if (loading.value || !form.loginName || !form.loginPassword) return
   loading.value = true
   try {
     await session.login(form.loginName, form.loginPassword)
-    router.push(route.query.redirect || '/workbench/home')
+    await router.push(route.query.redirect || '/workbench/home')
   } finally {
     loading.value = false
   }
@@ -48,16 +52,15 @@ async function submit() {
 </script>
 
 <style scoped>
-.login-page { height: 100%; background: linear-gradient(180deg, #d7f0f8, #fff); }
+.login-page { min-height: 100%; background: linear-gradient(180deg, #d7f0f8, #fff); }
 .box {
-  width: 380px;
-  margin: 80px auto;
+  box-sizing: border-box;
+  width: min(400px, calc(100% - 32px));
+  margin: 10vh auto 0;
+  padding: 36px;
   background: #fff;
-  padding: 32px;
   border-radius: 12px;
-  box-shadow: 0 12px 32px #3ba8d01a;
+  box-shadow: 0 10px 36px rgb(25 85 114 / 10%);
 }
-h2 { margin: 16px 0 20px; }
-.hint { margin-top: 16px; color: #88a; font-size: 12px; text-align: center; }
-.hint a { color: var(--gooci-primary); }
+h2 { margin: 16px 0 24px; font-size: 20px; }
 </style>

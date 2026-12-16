@@ -1,0 +1,640 @@
+openapi: 3.1.0
+info:
+  title: DSH Runtime Application API (M1 functions, M2 schema, dev data, M4 publishing)
+  version: 0.1.0
+  description: Application revisions, schema maintenance of the application schema, development function runs and
+    dev data, publishing to prod and prod calls for publish links. Functions have no platform end user; users and
+    roles, if an app needs them, are the app's own data.
+    Only registered revisions run; there is no endpoint that accepts source code to execute. Revision uploads are limited to 5 MiB, other JSON
+    bodies to 128 KiB. OAuth token exchange is defined in openapi.yml. Use TLS at the ingress.
+security:
+- bearer: []
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    tenantId: {name: tenantId, in: path, required: true, schema: {type: string, format: uuid}}
+    appId: {name: appId, in: path, required: true, schema: {type: string, format: uuid}}
+    environment: {name: environment, in: path, required: true, schema: {type: string, enum: [dev, prod]}}
+    planId: {name: planId, in: path, required: true, schema: {type: string, format: uuid}}
+  responses:
+    Error:
+      description: Platform error. Diagnostic errors (validation of app.json, schema plans, run and dev data requests) include
+        message and details; other errors return a fixed message.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string, enum: [UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, VALIDATION_ERROR, RESOURCE_LIMIT, INTERNAL_ERROR, TRANSACTION_ABORTED, COMMIT_UNKNOWN]}
+        message: {type: string}
+        details:
+          type: object
+          description: Names only, e.g. path (manifest.functions.createOrder.descriptoin), field, rule, hint. Never values.
+          additionalProperties: {type: string}
+    Manifest:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: {type: string, pattern: '^[a-z][a-z0-9-]{1,31}$', description: Must equal the code the app was registered with}
+        name: {type: string, minLength: 1, maxLength: 80}
+        pages:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, title]
+            properties:
+              path: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}\.html$'}
+              title: {type: string, minLength: 1, maxLength: 80}
+        functions:
+          type: object
+          maxProperties: 128
+          propertyNames: {pattern: '^[a-z][A-Za-z0-9_]{0,63}$'}
+          additionalProperties:
+            type: [object, 'null']
+            additionalProperties: false
+            properties:
+              description: {type: string, maxLength: 200}
+        entities:
+          type: object
+          propertyNames: {pattern: '^[a-z][a-z0-9_]{0,47}$'}
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              pageRead: {type: boolean, default: false, description: Pages may read this entity directly with app.query}
+    RevisionRequest:
+      type: object
+      additionalProperties: false
+      required: [manifest, functions]
+      properties:
+        manifest: {$ref: '#/components/schemas/Manifest'}
+        functions:
+          type: object
+          description: Function name to single-file synchronous ESM source (1 byte .. 256 KiB each, 4 MiB total).
+            Keys must equal manifest.functions.
+          additionalProperties: {type: string}
+    Revision:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        appId: {type: string, format: uuid}
+        environment: {type: string, enum: [dev, prod]}
+        digest: {type: string, description: SHA-256 of the canonical manifest and function hashes}
+        manifest: {$ref: '#/components/schemas/Manifest'}
+        functions:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              sha256: {type: string}
+              bytes: {type: integer}
+        createdBy: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+        reused: {type: boolean, description: True when an identical snapshot already existed}
+    RunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        input: {description: Any JSON value up to 64 KiB; defaults to an empty object}
+        dryRun: {type: boolean, default: true, description: Execute then roll back at the commit point}
+        seed:
+          type: object
+          description: Dry runs only. Rows per entity inserted before the function in the same transaction (at most 16 entities,
+            50 rows, 64 KiB); rolled back with the run.
+          additionalProperties: {type: array, items: {type: object, additionalProperties: true}}
+    Diagnostic:
+      type: object
+      required: [category, code]
+      properties:
+        category: {type: string, enum: [BUSINESS, DATA, SCRIPT, MODULE, INPUT, LIMIT, PERMISSION, PLATFORM]}
+        code: {type: string}
+        message: {type: string, description: BUSINESS messages come from ctx.fail and may be shown to end users}
+        operation: {type: string, examples: [db.insert, ctx.fail]}
+        entity: {type: string}
+        field: {type: string}
+        rule: {type: string, examples: [unknown_field, required, type, unique, row_limit]}
+        expected: {type: string, description: Expected field type for rule=type}
+        hint: {type: string}
+        location:
+          type: object
+          properties:
+            file: {type: string, examples: [functions/createOrder.mjs]}
+            line: {type: integer}
+            column: {type: integer}
+    RunResult:
+      type: object
+      required: [executionId, function, status, dryRun]
+      properties:
+        executionId: {type: string, format: uuid}
+        function: {type: string}
+        revisionId: {type: string, format: uuid}
+        status: {type: string, enum: [SUCCEEDED, FAILED]}
+        dryRun: {type: boolean}
+        result: {description: JSON value returned by the function (SUCCEEDED only)}
+        logs: {type: array, items: {}}
+        trace:
+          type: array
+          items:
+            type: object
+            properties:
+              op: {type: string}
+              entity: {type: string}
+              affected: {type: integer}
+              ms: {type: integer}
+              code: {type: string, description: Present when the operation failed}
+        error: {$ref: '#/components/schemas/Diagnostic'}
+        timing:
+          type: object
+          properties:
+            executeMs: {type: integer}
+            workerUptimeMs: {type: integer}
+            workerMs: {type: integer}
+            totalMs: {type: integer}
+    Option:
+      type: object
+      required: [value]
+      properties:
+        value: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
+        label: {type: string, maxLength: 40}
+    Field:
+      type: object
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        name: {type: string, pattern: '^[a-z][a-z0-9_]{0,47}$'}
+        type: {type: string, enum: [TEXT, INTEGER, DECIMAL, BOOLEAN, UUID, TIMESTAMP, JSON, DATE, ENUM, REF]}
+        required: {type: boolean, default: false}
+        readable: {type: boolean, default: true}
+        writable: {type: boolean, default: true}
+        unique: {type: boolean, default: false}
+        label: {type: string, maxLength: 80}
+        options: {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/Option'}, description: ENUM only}
+        target: {type: string, description: 'REF only: entity of the same application'}
+        renamedFrom: {type: string, description: Migration instruction; idempotent once applied}
+    Definition:
+      type: object
+      additionalProperties: false
+      required: [name, fields]
+      properties:
+        name: {type: string, pattern: '^[a-z][a-z0-9_]{0,47}$', description: Also the table name in the application schema}
+        label: {type: string, maxLength: 80}
+        fields: {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/Field'}}
+        indexes:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            required: [fields]
+            properties:
+              fields: {type: array, minItems: 1, maxItems: 3, items: {type: string}}
+              unique: {type: boolean, default: false}
+        renamedFrom: {type: string, description: Renames the entity and its table; data, indexes and references are kept}
+    PlanRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        entities: {type: array, maxItems: 128, items: {$ref: '#/components/schemas/Definition'}, description: Complete desired state; absent entities and fields are deprecated}
+        purge: {type: array, items: {type: string, pattern: '^[a-z][a-z0-9_]{0,47}(\\.[a-z][a-z0-9_]{0,47})?$'}, description: 'entity or entity.field deprecated in an earlier version'}
+    Step:
+      type: object
+      properties:
+        category: {type: string, enum: [SAFE, DATA_CHECK, APPROVAL]}
+        action: {type: string, examples: [create_entity, rename_entity, add_field, rename_field, widen_type, set_required, deprecate_field, restore_field, purge_field, enum_options, add_index]}
+        entity: {type: string}
+        field: {type: string}
+        detail: {type: string}
+        violations: {type: integer, description: Existing rows blocking a data check; any value above 0 blocks the plan}
+    Plan:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        environment: {type: string}
+        baseVersion: {type: integer}
+        status: {type: string, enum: [PENDING, APPLIED]}
+        requiresApproval: {type: boolean}
+        blocked: {type: boolean}
+        steps: {type: array, items: {$ref: '#/components/schemas/Step'}}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+    SchemaView:
+      type: object
+      properties:
+        environment: {type: string}
+        schema: {type: string, description: 'Application schema <tenant>_<app>_<environment> (app code with - as _); tables are named after entities'}
+        version: {type: integer}
+        entities: {type: array, items: {$ref: '#/components/schemas/Definition'}}
+        deprecatedEntities: {type: array, items: {type: object, properties: {definition: {$ref: '#/components/schemas/Definition'}, since: {type: integer}}}}
+        deprecatedFields: {type: array, items: {type: object, properties: {entity: {type: string}, field: {$ref: '#/components/schemas/Field'}, since: {type: integer}}}}
+    PageFile:
+      type: object
+      additionalProperties: false
+      required: [path, sha256, bytes]
+      properties:
+        path: {type: string, maxLength: 240, description: 'Relative to pages/. Segments [A-Za-z0-9_][A-Za-z0-9_.-]*; not under _sdk/ or __gooci/; types .html .css .js .mjs .json .svg .png .jpg .jpeg .webp .gif .ico .woff .woff2 .ttf .txt .md'}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        bytes: {type: integer, minimum: 0, maximum: 33554432}
+    Changes:
+      type: object
+      properties:
+        added: {type: array, items: {type: string}}
+        changed: {type: array, items: {type: string}}
+        removed: {type: array, items: {type: string}}
+    PublishPlan:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [PUBLISH, ROLLBACK]}
+        status: {type: string, enum: [PENDING, APPLIED]}
+        revisionId: {type: string, format: uuid}
+        pagesDigest: {type: string, description: 'SHA-256 over "path TAB sha256 LF" of the page files sorted by path'}
+        baseReleaseId: {type: [string, 'null'], format: uuid, description: Current prod release when planned; the plan fails as plan_stale once another release is applied}
+        baseReleaseNumber: {type: [integer, 'null']}
+        rollbackOf: {type: [string, 'null'], format: uuid}
+        rollbackOfNumber: {type: [integer, 'null']}
+        functions: {$ref: '#/components/schemas/Changes'}
+        pages: {$ref: '#/components/schemas/Changes'}
+        schema:
+          type: [object, 'null']
+          description: Prod migration of a PUBLISH plan, checked against prod data
+          properties:
+            baseVersion: {type: integer}
+            steps: {type: array, items: {$ref: '#/components/schemas/Step'}}
+            blocked: {type: boolean}
+        warnings: {type: array, items: {type: string}}
+        blocked: {type: boolean}
+        unchanged: {type: boolean, description: Same content as the current release and no migration; cannot be applied}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+        releaseId: {type: [string, 'null'], format: uuid}
+    Release:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        number: {type: integer, minimum: 1}
+        kind: {type: string, enum: [PUBLISH, ROLLBACK]}
+        revisionId: {type: string, format: uuid}
+        manifest: {$ref: '#/components/schemas/Manifest'}
+        pagesDigest: {type: string}
+        pageCount: {type: integer}
+        schemaVersion: {type: integer, description: Prod table structure version after this release}
+        rollbackOf: {type: [string, 'null'], format: uuid}
+        rollbackOfNumber: {type: [integer, 'null']}
+        current: {type: boolean}
+        createdBy: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+    PublishedCallResult:
+      type: object
+      required: [executionId, status]
+      properties:
+        executionId: {type: string, format: uuid}
+        status: {type: string, enum: [SUCCEEDED, FAILED]}
+        result: {description: Return value of the function}
+        error:
+          type: object
+          description: Never a source location, log or data value. message is the ctx.fail message for BUSINESS failures and a fixed text otherwise.
+          properties:
+            category: {type: string, enum: [BUSINESS, DATA, SCRIPT, LIMIT, PLATFORM]}
+            code: {type: string}
+            message: {type: string}
+paths:
+  /v1/tenants/{tenantId}/apps/{appId}/envs/{environment}/schema:plan:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}, {$ref: '#/components/parameters/environment'}]
+    post:
+      operationId: planSchema
+      description: Requires schema:manage (app OWNER). dev only (prod migrates on publish, 409). Strict parsing, body up to 1 MiB.
+        Computes classified steps and data checks; plans expire after 30 minutes.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PlanRequest'}}}}
+      responses:
+        '201': {description: Plan, content: {application/json: {schema: {$ref: '#/components/schemas/Plan'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/{environment}/schema-plans/{planId}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}, {$ref: '#/components/parameters/environment'}, {$ref: '#/components/parameters/planId'}]
+    get:
+      operationId: getSchemaPlan
+      responses:
+        '200': {description: Plan, content: {application/json: {schema: {$ref: '#/components/schemas/Plan'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/{environment}/schema:apply:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}, {$ref: '#/components/parameters/environment'}]
+    post:
+      operationId: applySchema
+      description: Applies a pending, unblocked plan whose base version is unchanged, in one target transaction. Plans with APPROVAL
+        steps need confirmDestructive true after approval in DSH. Retrying an applied plan returns its version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [planId], properties: {planId: {type: string, format: uuid}, confirmDestructive: {type: boolean}}}
+      responses:
+        '200':
+          description: Applied
+          content:
+            application/json:
+              schema: {type: object, properties: {planId: {type: string, format: uuid}, version: {type: integer}, steps: {type: integer}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {description: 'plan_expired, plan_blocked, approval_required, plan_stale or a failed migration step', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/{environment}/schema:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}, {$ref: '#/components/parameters/environment'}]
+    get:
+      operationId: exportSchema
+      responses:
+        '200': {description: Current schema, content: {application/json: {schema: {$ref: '#/components/schemas/SchemaView'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/{environment}/schema/types.d.ts:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}, {$ref: '#/components/parameters/environment'}]
+    get:
+      operationId: schemaTypes
+      description: TypeScript declarations of entity rows and inserts plus the function SDK (ctx), for .dsh/types.d.ts.
+      responses:
+        '200': {description: Declarations, content: {text/plain: {schema: {type: string}}}}
+        '403': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/dev/revisions:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}]
+    post:
+      operationId: saveDevRevision
+      description: Requires action:execute and app OWNER/EDITOR. Parses strictly (manifest.code must equal the app's
+        registered code), stores sources content-addressed and moves the dev pointer. Identical snapshots reuse the
+        existing revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionRequest'}
+      responses:
+        '201': {description: New revision, content: {application/json: {schema: {$ref: '#/components/schemas/Revision'}}}}
+        '200': {description: Identical snapshot reused, content: {application/json: {schema: {$ref: '#/components/schemas/Revision'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/{environment}/revision:
+    parameters:
+    - {$ref: '#/components/parameters/tenantId'}
+    - {$ref: '#/components/parameters/appId'}
+    - {name: environment, in: path, required: true, schema: {type: string, enum: [dev, prod]}}
+    get:
+      operationId: currentRevision
+      description: Requires app:read. 404 before the environment has a revision.
+      responses:
+        '200': {description: Current revision, content: {application/json: {schema: {$ref: '#/components/schemas/Revision'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/dev/functions/{name}:run:
+    parameters:
+    - {$ref: '#/components/parameters/tenantId'}
+    - {$ref: '#/components/parameters/appId'}
+    - {name: name, in: path, required: true, schema: {type: string, pattern: '^[a-z][A-Za-z0-9_]{0,63}$'}}
+    post:
+      operationId: runDevFunction
+      description: Requires action:execute and app OWNER/EDITOR. Runs the function of the current dev revision in a
+        fresh Worker JVM; ctx has no user. The body is parsed strictly. A completed run returns 200 with status
+        SUCCEEDED or FAILED and a diagnostic; dry runs roll back. Fails fast with 429 when the concurrency limit is reached.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RunRequest'}
+      responses:
+        '200': {description: Completed run, content: {application/json: {schema: {$ref: '#/components/schemas/RunResult'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/dev/data/{entity}:query:
+    parameters:
+    - {$ref: '#/components/parameters/tenantId'}
+    - {$ref: '#/components/parameters/appId'}
+    - {name: entity, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: queryDevData
+      description: Requires data:read and action:execute (app OWNER/EDITOR) and a dev revision. Structured read in
+        the API process; field readability applies as in function runs. With page true the entity must have
+        pageRead true in app.json (app.query of pages); otherwise it is a developer inspection. The body is parsed
+        strictly. Returns rows, plus total with withTotal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                page: {type: boolean, default: false}
+                query: {type: object, description: Query of openapi-data.yml (where, fields, orderBy, limit, offset, withTotal, include)}
+      responses:
+        '200':
+          description: Rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rows]
+                properties:
+                  rows: {type: array, items: {type: object}}
+                  total: {type: integer}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/dev/data:seed:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}]
+    post:
+      operationId: seedDevData
+      description: Requires data:write and action:execute (app OWNER/EDITOR) and a dev revision. Inserts rows in one
+        transaction, entities in the given order; at most 16 entities, 50 rows and 64 KiB. A failing row rolls back everything and reports details.path seed.<entity>[i].
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seed]
+              properties:
+                seed: {type: object, additionalProperties: {type: array, items: {type: object}}}
+      responses:
+        '201':
+          description: Inserted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inserted: {type: object, additionalProperties: {type: array, items: {type: string, format: uuid}}}
+                  rows: {type: integer}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/prod/publish:plan:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}]
+    post:
+      operationId: planPublish
+      description: Requires app:manage and app OWNER, and a prod binding. revisionId must be the current dev revision.
+        The page files must contain every page of app.json and at least one .html file (at most 256 files, 32 MiB each,
+        64 MiB total); their bytes stay with the DSH plugin. The prod migration targets the current dev definitions;
+        renames applied in dev since the last publish stay renames, and only items prod deprecated in an earlier
+        version and dev no longer has are purged. Data checks use prod data. Plans expire after 30 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revisionId, pages]
+              properties:
+                revisionId: {type: string, format: uuid}
+                pages: {type: array, maxItems: 256, items: {$ref: '#/components/schemas/PageFile'}}
+      responses:
+        '201': {description: Plan, content: {application/json: {schema: {$ref: '#/components/schemas/PublishPlan'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/prod/rollback:plan:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}]
+    post:
+      operationId: planRollback
+      description: Requires app:manage and app OWNER. Makes the functions and pages of an earlier release current
+        again as a new release; tables keep their current structure, and warnings list incompatible prod migrations
+        since that release.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [releaseId]
+              properties:
+                releaseId: {type: string, format: uuid}
+      responses:
+        '201': {description: Plan, content: {application/json: {schema: {$ref: '#/components/schemas/PublishPlan'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/prod/publish-plans/{planId}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}, {$ref: '#/components/parameters/planId'}]
+    get:
+      operationId: getPublishPlan
+      description: Requires app:read.
+      responses:
+        '200': {description: Plan, content: {application/json: {schema: {$ref: '#/components/schemas/PublishPlan'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/prod/publish:apply:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}]
+    post:
+      operationId: applyPublish
+      description: Requires app:manage and app OWNER, and confirm true (the DSH approval). Runs the prod migration in
+        one target transaction, then records the next release and moves the prod pointer in one control transaction.
+        Rejected with 409 when the plan expired (plan_expired), is blocked (plan_blocked), changes nothing
+        (nothing_to_publish) or prod moved since it was computed (plan_stale). An applied plan returns its release.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [planId, confirm]
+              properties:
+                planId: {type: string, format: uuid}
+                confirm: {type: boolean, const: true}
+      responses:
+        '200': {description: Release, content: {application/json: {schema: {$ref: '#/components/schemas/Release'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/prod/releases:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}]
+    get:
+      operationId: listReleases
+      description: Requires app:read. Newest first, at most 100.
+      responses:
+        '200': {description: Releases, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Release'}}}}}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/prod/release:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/appId'}]
+    get:
+      operationId: currentRelease
+      description: Requires app:read. 404 with rule not_published before the first release.
+      responses:
+        '200': {description: Current release, content: {application/json: {schema: {$ref: '#/components/schemas/Release'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/prod/functions/{name}:call:
+    parameters:
+    - {$ref: '#/components/parameters/tenantId'}
+    - {$ref: '#/components/parameters/appId'}
+    - {name: name, in: path, required: true, schema: {type: string, pattern: '^[a-z][A-Za-z0-9_]{0,63}$'}}
+    post:
+      operationId: callPublishedFunction
+      description: DSH service token only (client_credentials, publish:call, this tenant and app); developer tokens get
+        403 with rule service_only. Runs the function of the published revision in a fresh Worker on channel publish
+        and commits. Returns only the outcome; diagnostics are not returned. 404 not_published before the first release.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                input: {description: Function input, at most 64 KiB}
+      responses:
+        '200': {description: Completed call, content: {application/json: {schema: {$ref: '#/components/schemas/PublishedCallResult'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/apps/{appId}/envs/prod/data/{entity}:query:
+    parameters:
+    - {$ref: '#/components/parameters/tenantId'}
+    - {$ref: '#/components/parameters/appId'}
+    - {name: entity, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: queryPublishedData
+      description: DSH service token only. app.query of a published page; the entity must have pageRead true in the
+        published app.json. Same query and result as the dev data query.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                query: {type: object, description: Query of openapi-data.yml}
+      responses:
+        '200':
+          description: Rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rows]
+                properties:
+                  rows: {type: array, items: {type: object}}
+                  total: {type: integer}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}

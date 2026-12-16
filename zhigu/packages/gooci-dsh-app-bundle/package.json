@@ -1,0 +1,35 @@
+{
+  "name": "@gooci/dsh-app-bundle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@gooci/dsh-integration-plugin": "workspace:*",
+    "@gooci/dsh-auth-plugin": "workspace:*",
+    "@gooci/dsh-multi-tenant-plugin": "workspace:*",
+    "@gooci/dsh-storage-sqlite-plugin": "workspace:*",
+    "@gooci/dsh-ui-plugin": "workspace:*",
+    "@gooci/dsh-access-control-plugin": "workspace:*",
+    "@gooci/dsh-dashboard-plugin": "workspace:*",
+    "@gooci/dsh-apps-plugin": "workspace:*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-storage-sqlite": "0.2.1-alpha.2"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-storage-sqlite": "link:../../../ai-hub/packages/storage/storage-sqlite"
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml"
+  ]
+}

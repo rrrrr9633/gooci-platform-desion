@@ -1,0 +1,72 @@
+# Applied only inside a user's native DSH web runtime.
+- id: ui-brand-official
+  disabled: true
+- id: hmr
+  disabled: true
+- id: workspace
+  disabled: true
+- id: directory-picker
+  disabled: true
+# Provider selection remains personal to a session. Provider configuration,
+# credentials and deployment defaults belong exclusively to the administrator.
+- id: credentials
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: agent-default-model
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: llm-deepseek
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: llm-deepseek-account
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: llm-pi-ai
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: deepseek-account
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: account-controller
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: ui-settings-account
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: ui-settings-models
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'user'
+- id: attachment-local
+  disabled: !!js process.env.GOOCI_RUNTIME_ROLE === 'superadmin'
+- id: storage-domain
+  config:
+    backend: sqlite
+- id: storage-json
+  disabled: true
+- id: session-projection-cache
+  config:
+    writeEveryEvents: 1
+    writeIntervalMs: 1000
+- id: session-controller
+  config:
+    nativeOpen: false
+- id: web-runtime
+  config:
+    openBrowser: false
+    printUrl: true
+    surfaceContext: false
+- insert:
+    - id: gooci-personal-workspace
+      name: '@gooci/dsh-multi-tenant-plugin/workspace'
+    - id: gooci-personal-picker
+      name: '@gooci/dsh-multi-tenant-plugin/directory-picker'
+    - id: gooci-native-storage
+      name: '@deepseek-ai/dsh-storage-sqlite'
+      config:
+        path: !!js dshHomePath('domains.sqlite')
+    - id: gooci-personal-policy
+      name: '@gooci/dsh-multi-tenant-plugin/runtime-policy'
+    - id: gooci-model-attachments
+      name: '@gooci/dsh-multi-tenant-plugin/model-attachments'
+      disabled: !!js process.env.GOOCI_RUNTIME_ROLE !== 'superadmin'
+    - id: gooci-model-host
+      name: '@gooci/dsh-multi-tenant-plugin/model-host'
+      disabled: !!js process.env.GOOCI_RUNTIME_ROLE !== 'superadmin'
+    - id: gooci-model-client
+      name: '@gooci/dsh-multi-tenant-plugin/model-client'
+      disabled: !!js process.env.GOOCI_RUNTIME_ROLE !== 'user'
+    - id: gooci-ui
+      name: '@gooci/dsh-ui-plugin'
+    - id: gooci-browse-ui
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'

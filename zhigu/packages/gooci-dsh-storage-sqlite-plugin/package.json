@@ -1,0 +1,17 @@
+{
+  "name": "@gooci/dsh-storage-sqlite-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./store": "./src/store.mjs"
+  },
+  "dependencies": {
+    "@gooci/dsh-storage": "workspace:*",
+    "@gooci/dsh-analytics-core": "workspace:*"
+  },
+  "files": [
+    "src"
+  ]
+}

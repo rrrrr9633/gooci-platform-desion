@@ -1,0 +1,15 @@
+{
+  "code": "orders",
+  "name": "订单管理",
+  "pages": [
+    {"path": "index.html", "title": "订单列表"}
+  ],
+  "functions": {
+    "seedInventory": {"description": "录入库存"},
+    "createOrder": {"description": "扣减库存并下单"},
+    "myOrders": {}
+  },
+  "entities": {
+    "inventory": {"pageRead": true}
+  }
+}

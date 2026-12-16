@@ -1,0 +1,11 @@
+.git
+.local
+.tools
+.env
+.env.*
+**/target
+**/*.pem
+**/*.log
+.idea
+
+**/*.key

@@ -1,0 +1,10 @@
+{
+  "name": "@gooci/dsh-order-tools",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./index.mjs", "./package.json": "./package.json" },
+  "files": ["index.mjs", "cordis.patch.yml"],
+  "peerDependencies": { "@deepseek-ai/dsh-tools": "0.2.1-alpha.2" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

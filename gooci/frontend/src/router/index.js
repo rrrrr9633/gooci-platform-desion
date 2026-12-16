@@ -21,7 +21,11 @@ const router = createRouter({
     {
       path: '/register',
       name: 'register',
-      component: () => import('../views/RegisterPage.vue')
+      redirect: { path: '/login', query: {}, hash: '' }
+    },
+    {
+      path: '/opslogin',
+      redirect: '/ops/login'
     },
     {
       path: '/workbench',

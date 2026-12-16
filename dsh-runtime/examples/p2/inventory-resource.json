@@ -1,0 +1,7 @@
+{
+  "name": "inventory",
+  "fields": [
+    {"name": "sku", "type": "TEXT", "required": true, "unique": true},
+    {"name": "available", "type": "INTEGER", "required": true}
+  ]
+}

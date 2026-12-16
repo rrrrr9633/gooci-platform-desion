@@ -1,0 +1,13 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@gooci/dsh-app-bundle':
+        specifier: link:/Users/chenhaoran/Desktop/demo/pgsql/zhigu/packages/gooci-dsh-app-bundle
+        version: link:../../../../packages/gooci-dsh-app-bundle

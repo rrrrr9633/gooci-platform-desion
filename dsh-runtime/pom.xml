@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>4.1.2</version><relativePath/></parent>
+  <groupId>io.dsh.runtime</groupId><artifactId>dsh-app-runtime</artifactId><version>0.1.0-SNAPSHOT</version><packaging>pom</packaging>
+  <name>DSH App Runtime</name>
+  <description>Independent Java/GraalJS runtime and multi-tenant control plane.</description>
+  <properties>
+    <java.version>21</java.version><maven.compiler.release>21</maven.compiler.release>
+    <graalvm.version>25.4.4.1.1</graalvm.version><jackson2.version>2.20.1</jackson2.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+  </properties>
+  <modules><module>runtime-contract</module><module>runtime-control</module><module>runtime-persistence-pg</module><module>runtime-migration</module><module>runtime-dispatcher</module><module>runtime-api</module><module>runtime-engine-graal</module><module>runtime-sdk</module><module>runtime-worker</module></modules>
+  <dependencyManagement><dependencies>
+    <dependency><groupId>io.dsh.runtime</groupId><artifactId>runtime-persistence-pg</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.dsh.runtime</groupId><artifactId>runtime-migration</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.dsh.runtime</groupId><artifactId>runtime-sdk</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.dsh.runtime</groupId><artifactId>runtime-contract</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.dsh.runtime</groupId><artifactId>runtime-control</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.dsh.runtime</groupId><artifactId>runtime-engine-graal</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.dsh.runtime</groupId><artifactId>runtime-dispatcher</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>io.dsh.runtime</groupId><artifactId>runtime-worker</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.graalvm.polyglot</groupId><artifactId>polyglot</artifactId><version>${graalvm.version}</version></dependency>
+    <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>${jackson2.version}</version></dependency>
+    <dependency><groupId>com.fasterxml.jackson.datatype</groupId><artifactId>jackson-datatype-jsr310</artifactId><version>${jackson2.version}</version></dependency>
+  </dependencies></dependencyManagement>
+  <build><pluginManagement><plugins>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.5.4</version><configuration><useModulePath>false</useModulePath></configuration></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><version>3.6.2</version></plugin>
+  </plugins></pluginManagement><plugins>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><executions><execution><id>independent-runtime</id><goals><goal>enforce</goal></goals><configuration><rules>
+      <requireJavaVersion><version>[21,26)</version></requireJavaVersion>
+      <requireMavenVersion><version>[3.9.9,)</version></requireMavenVersion>
+      <bannedDependencies><excludes><exclude>com.goocidata:*</exclude><exclude>*:*apix*</exclude></excludes><searchTransitive>true</searchTransitive></bannedDependencies>
+    </rules></configuration></execution></executions></plugin>
+  </plugins></build>
+</project>

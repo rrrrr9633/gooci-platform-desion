@@ -1,0 +1,289 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      ws:
+        specifier: link:../ai-hub/packages/api/gateway/node_modules/ws
+        version: link:../ai-hub/packages/api/gateway/node_modules/ws
+
+  libs/gooci-dsh-analytics-core:
+    dependencies:
+      '@gooci/dsh-storage':
+        specifier: workspace:*
+        version: link:../gooci-dsh-storage
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      node-sql-parser:
+        specifier: 5.4.0
+        version: 5.4.0
+
+  libs/gooci-dsh-storage: {}
+
+  packages/gooci-dsh-access-control-plugin:
+    dependencies:
+      '@gooci/dsh-analytics-core':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-analytics-core
+      '@gooci/dsh-auth-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-auth-plugin
+      '@gooci/dsh-storage':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-storage
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: link:../../../ai-hub/vendor/cordis
+        version: link:../../../ai-hub/vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: link:../../../ai-hub/vendor/include
+        version: link:../../../ai-hub/vendor/include
+      '@deepseek-ai/dsh-agent-preset-registry':
+        specifier: link:../../../ai-hub/packages/preset/agent-preset-registry
+        version: link:../../../ai-hub/packages/preset/agent-preset-registry
+      '@deepseek-ai/dsh-api-session-controller':
+        specifier: link:../../../ai-hub/packages/api/session-controller
+        version: link:../../../ai-hub/packages/api/session-controller
+      '@deepseek-ai/dsh-mcp-client':
+        specifier: link:../../../ai-hub/packages/mcp/mcp-client
+        version: link:../../../ai-hub/packages/mcp/mcp-client
+      '@deepseek-ai/dsh-scope':
+        specifier: link:../../../ai-hub/packages/core/scope
+        version: link:../../../ai-hub/packages/core/scope
+      js-yaml:
+        specifier: link:../../../ai-hub/packages/preset/agent-presets/node_modules/js-yaml
+        version: link:../../../ai-hub/packages/preset/agent-presets/node_modules/js-yaml
+
+  packages/gooci-dsh-app-bundle:
+    dependencies:
+      '@gooci/dsh-access-control-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-access-control-plugin
+      '@gooci/dsh-apps-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-apps-plugin
+      '@gooci/dsh-auth-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-auth-plugin
+      '@gooci/dsh-dashboard-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-dashboard-plugin
+      '@gooci/dsh-integration-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-integration-plugin
+      '@gooci/dsh-multi-tenant-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-multi-tenant-plugin
+      '@gooci/dsh-storage-sqlite-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-storage-sqlite-plugin
+      '@gooci/dsh-ui-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-ui-plugin
+    devDependencies:
+      '@deepseek-ai/dsh-storage-sqlite':
+        specifier: link:../../../ai-hub/packages/storage/storage-sqlite
+        version: link:../../../ai-hub/packages/storage/storage-sqlite
+
+  packages/gooci-dsh-apps-plugin:
+    dependencies:
+      '@gooci/dsh-auth-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-auth-plugin
+      '@gooci/dsh-storage':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-storage
+
+  packages/gooci-dsh-auth-plugin:
+    dependencies:
+      '@gooci/dsh-storage':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-storage
+      '@gooci/dsh-ui-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-ui-plugin
+    devDependencies:
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: link:../../../ai-hub/packages/host/webserver
+        version: link:../../../ai-hub/packages/host/webserver
+
+  packages/gooci-dsh-dashboard-plugin:
+    dependencies:
+      '@gooci/dsh-access-control-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-access-control-plugin
+      '@gooci/dsh-analytics-core':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-analytics-core
+      '@gooci/dsh-apps-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-apps-plugin
+      '@gooci/dsh-auth-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-auth-plugin
+      '@gooci/dsh-storage':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-storage
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+    devDependencies:
+      '@deepseek-ai/dsh-tools':
+        specifier: link:../../../ai-hub/packages/core/tools
+        version: link:../../../ai-hub/packages/core/tools
+
+  packages/gooci-dsh-integration-plugin:
+    dependencies:
+      '@gooci/dsh-auth-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-auth-plugin
+      '@gooci/dsh-storage':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-storage
+
+  packages/gooci-dsh-multi-tenant-plugin:
+    dependencies:
+      '@gooci/dsh-access-control-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-access-control-plugin
+      '@gooci/dsh-apps-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-apps-plugin
+      '@gooci/dsh-auth-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-auth-plugin
+      '@gooci/dsh-dashboard-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-dashboard-plugin
+      '@gooci/dsh-storage':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-storage
+      '@gooci/dsh-ui-plugin':
+        specifier: workspace:*
+        version: link:../gooci-dsh-ui-plugin
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: link:../../../ai-hub/vendor/cordis
+        version: link:../../../ai-hub/vendor/cordis
+      '@deepseek-ai/dsh-app-boot':
+        specifier: link:../../../ai-hub/packages/boot/app-boot
+        version: link:../../../ai-hub/packages/boot/app-boot
+      '@deepseek-ai/dsh-attachment-local':
+        specifier: link:../../../ai-hub/packages/attachment/attachment-local
+        version: link:../../../ai-hub/packages/attachment/attachment-local
+      '@deepseek-ai/dsh-cmdline':
+        specifier: link:../../../ai-hub/packages/boot/cmdline
+        version: link:../../../ai-hub/packages/boot/cmdline
+      '@deepseek-ai/dsh-credentials':
+        specifier: link:../../../ai-hub/packages/credentials/credentials
+        version: link:../../../ai-hub/packages/credentials/credentials
+      '@deepseek-ai/dsh-credentials-local':
+        specifier: link:../../../ai-hub/packages/credentials/credentials-local
+        version: link:../../../ai-hub/packages/credentials/credentials-local
+      '@deepseek-ai/dsh-fs':
+        specifier: link:../../../ai-hub/packages/fs/fs
+        version: link:../../../ai-hub/packages/fs/fs
+      '@deepseek-ai/dsh-fs-local':
+        specifier: link:../../../ai-hub/packages/fs/fs-local
+        version: link:../../../ai-hub/packages/fs/fs-local
+      '@deepseek-ai/dsh-fs-sandbox':
+        specifier: link:../../../ai-hub/packages/fs/fs-sandbox
+        version: link:../../../ai-hub/packages/fs/fs-sandbox
+      '@deepseek-ai/dsh-host-directory-picker':
+        specifier: link:../../../ai-hub/packages/host/directory-picker
+        version: link:../../../ai-hub/packages/host/directory-picker
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: link:../../../ai-hub/packages/host/webserver
+        version: link:../../../ai-hub/packages/host/webserver
+      '@deepseek-ai/dsh-launch-environment':
+        specifier: link:../../../ai-hub/packages/util/launch-environment
+        version: link:../../../ai-hub/packages/util/launch-environment
+      '@deepseek-ai/dsh-llm':
+        specifier: link:../../../ai-hub/packages/llm/llm
+        version: link:../../../ai-hub/packages/llm/llm
+      '@deepseek-ai/dsh-settings':
+        specifier: link:../../../ai-hub/packages/settings/settings
+        version: link:../../../ai-hub/packages/settings/settings
+      '@deepseek-ai/dsh-subprocess':
+        specifier: link:../../../ai-hub/packages/subprocess/subprocess
+        version: link:../../../ai-hub/packages/subprocess/subprocess
+      '@deepseek-ai/dsh-subprocess-local':
+        specifier: link:../../../ai-hub/packages/subprocess/subprocess-local
+        version: link:../../../ai-hub/packages/subprocess/subprocess-local
+      '@deepseek-ai/dsh-workspace':
+        specifier: link:../../../ai-hub/packages/workspace/workspace
+        version: link:../../../ai-hub/packages/workspace/workspace
+
+  packages/gooci-dsh-storage-sqlite-plugin:
+    dependencies:
+      '@gooci/dsh-analytics-core':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-analytics-core
+      '@gooci/dsh-storage':
+        specifier: workspace:*
+        version: link:../../libs/gooci-dsh-storage
+
+  packages/gooci-dsh-ui-plugin: {}
+
+  packages/order-tools: {}
+
+packages:
+
+  '@types/pegjs@0.10.6':
+    resolution: {integrity: sha512-eLYXDbZWXh2uxf+w8sXS8d6KSoXTswfps6fvCUuVAGN8eRpfe7h9eSRydxiSJvo9Bf+GzifsDOr9TMQlmJdmkw==}
+
+  ajv@8.20.0:
+    resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
+
+  big-integer@1.6.52:
+    resolution: {integrity: sha512-QxD8cf2eVqJOOz63z6JIN9BzvVs/dlySa5HGSBH5xtR8dPteIRQnBxxKqkNTiT6jbDTF6jAfrd4oMcND9RGbQg==}
+    engines: {node: '>=0.6'}
+
+  fast-deep-equal@3.1.3:
+    resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
+
+  fast-uri@3.1.8:
+    resolution: {integrity: sha512-GZMtZUTNRpOVIECoXwLNZS5xUGE+mVNbTB8h/7Rwh2TFWcBQiPzTgyZi05BF9UMZKkLJv8XBRJTlU7zg8+ZfMg==}
+
+  json-schema-traverse@1.0.0:
+    resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
+
+  node-sql-parser@5.4.0:
+    resolution: {integrity: sha512-jVe6Z61gPcPjCElPZ6j8llB3wnqGcuQzefim1ERsqIakxnEy5JlzV7XKdO1KmacRG5TKwPc4vJTgSRQ0LfkbFw==}
+    engines: {node: '>=8'}
+
+  require-from-string@2.0.2:
+    resolution: {integrity: sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==}
+    engines: {node: '>=0.10.0'}
+
+snapshots:
+
+  '@types/pegjs@0.10.6': {}
+
+  ajv@8.20.0:
+    dependencies:
+      fast-deep-equal: 3.1.3
+      fast-uri: 3.1.8
+      json-schema-traverse: 1.0.0
+      require-from-string: 2.0.2
+
+  big-integer@1.6.52: {}
+
+  fast-deep-equal@3.1.3: {}
+
+  fast-uri@3.1.8: {}
+
+  json-schema-traverse@1.0.0: {}
+
+  node-sql-parser@5.4.0:
+    dependencies:
+      '@types/pegjs': 0.10.6
+      big-integer: 1.6.52
+
+  require-from-string@2.0.2: {}

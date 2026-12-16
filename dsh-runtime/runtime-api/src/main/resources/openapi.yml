@@ -1,0 +1,246 @@
+openapi: 3.1.0
+info:
+  title: DSH Runtime Control API
+  version: 0.1.0
+  description: >-
+    Independent control plane. Tokens are delegated by an explicitly registered DSH service.
+    tenant_id and app_id are resource selectors, never proof of authorization. Current
+    membership and grants are re-read for every request. No public eval or action execution
+    endpoint is included in P1. All production access requires TLS at the ingress.
+security:
+  - bearer: []
+paths:
+  /oauth/token:
+    post:
+      security: []
+      operationId: exchangeToken
+      description: >-
+        Two grants. (1) RFC 8693 token exchange using private_key_jwt client authentication and a separately
+        signed DSH subject JWT. Both assertions use RS256, have distinct configured audiences,
+        iat/exp with maximum 60-second lifetime, and a single-use jti. Client iss/sub equal
+        client_id. Subject iss must match the client's configured subject issuer. JWTs with
+        unsupported algorithms, audiences, expired timestamps or replayed jti are rejected.
+        Allowed scopes are the intersection of current resource grants and the configured
+        service allowlist. Explicit unauthorized requested scopes are rejected. Developer tokens never
+        carry publish:call. (2) client_credentials with the same private_key_jwt client assertion and no
+        subject: the DSH service token for publish links. tenant_id and app_id are required and must name
+        an active application; the only scope is publish:call (the client allowlist must contain it). The
+        token has no principal and is accepted only by the prod call and prod page query endpoints of
+        openapi-apps.yml; it is re-checked against the application's state on every request.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              oneOf:
+              - type: object
+                required: [grant_type, client_id, client_assertion_type, client_assertion, subject_token_type, subject_token]
+                properties:
+                  grant_type: {type: string, const: 'urn:ietf:params:oauth:grant-type:token-exchange'}
+                  client_id: {type: string}
+                  client_assertion_type: {type: string, const: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'}
+                  client_assertion: {type: string, writeOnly: true}
+                  subject_token_type: {type: string, const: 'urn:ietf:params:oauth:token-type:jwt'}
+                  subject_token: {type: string, writeOnly: true}
+                  requested_token_type: {type: string, const: 'urn:ietf:params:oauth:token-type:access_token'}
+                  audience: {type: string, description: Must equal configured management audience if present}
+                  scope: {type: string, description: Space separated scopes; omission grants allowed current scopes}
+                  tenant_id: {type: string, format: uuid}
+                  app_id: {type: string, format: uuid, description: Requires tenant_id; restricts token to one app}
+              - type: object
+                required: [grant_type, client_id, client_assertion_type, client_assertion, tenant_id, app_id]
+                properties:
+                  grant_type: {type: string, const: client_credentials}
+                  client_id: {type: string}
+                  client_assertion_type: {type: string, const: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'}
+                  client_assertion: {type: string, writeOnly: true}
+                  requested_token_type: {type: string, const: 'urn:ietf:params:oauth:token-type:access_token'}
+                  audience: {type: string, description: Must equal configured management audience if present}
+                  scope: {type: string, const: 'publish:call'}
+                  tenant_id: {type: string, format: uuid}
+                  app_id: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Restricted access token; Cache-Control no-store and Pragma no-cache
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, issued_token_type, token_type, expires_in, scope]
+                properties:
+                  access_token: {type: string}
+                  issued_token_type: {type: string, const: 'urn:ietf:params:oauth:token-type:access_token'}
+                  token_type: {type: string, const: Bearer}
+                  expires_in: {type: integer, minimum: 30, maximum: 300}
+                  scope: {type: string}
+        '400': {description: OAuth invalid_request, invalid_grant, invalid_scope, invalid_target or unsupported_grant_type}
+        '401': {description: OAuth invalid_client}
+  /v1/me/tenants:
+    get:
+      operationId: listMyTenants
+      responses:
+        '200': {description: Current active tenant memberships}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+  /v1/tenants:
+    post:
+      operationId: createTenant
+      description: Requires a global token with tenant:create; creator becomes owner. The code is globally unique
+        and is the first part of every application schema name of the tenant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, code]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 160}
+                code: {type: string, pattern: '^[a-z][a-z0-9]{1,15}$', description: 'Not dsh or pg; immutable'}
+      responses:
+        '201': {description: 'Tenant created (id, name, code, ...)'}
+        '400': {description: Missing or invalid name or code}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Tenant code already in use}
+  /v1/tenants/{tenantId}/members:
+    parameters: [{$ref: '#/components/parameters/TenantId'}]
+    get:
+      operationId: listMembers
+      description: Requires tenant-wide member:read and current administrative membership
+      responses:
+        '200': {description: Tenant members}
+        '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      operationId: addMember
+      description: Add existing principal or update role/reactivate; only tenant owner may assign or change OWNER memberships
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [principalId, role]
+              properties:
+                principalId: {type: string, format: uuid}
+                role: {type: string, enum: [OWNER, ADMIN, MEMBER]}
+      responses:
+        '201': {description: Member added or updated}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/tenants/{tenantId}/members/{principalId}:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/PrincipalId'}]
+    patch:
+      operationId: setMemberStatus
+      description: Requires member:write; only owner may modify owners; cannot deactivate the last active tenant owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active: {type: boolean}
+      responses:
+        '204': {description: Status updated; existing tokens immediately lose access when membership is inactive}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/tenants/{tenantId}/apps:
+    parameters: [{$ref: '#/components/parameters/TenantId'}]
+    get:
+      operationId: listApps
+      responses:
+        '200': {description: Accessible apps only}
+        '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      operationId: createApp
+      description: Requires tenant-wide app:create. The code is unique in the tenant, must equal app.json code and
+        names the application schema <tenant code>_<app code>_<environment> (- becomes _).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, code]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 160}
+                code: {type: string, pattern: '^[a-z][a-z0-9-]{1,31}$', description: Immutable}
+      responses:
+        '201': {description: 'App created (id, name, code, ...); creator receives owner grant'}
+        '400': {description: Missing or invalid name or code}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: App code already in use in this tenant}
+  /v1/tenants/{tenantId}/apps/{appId}:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/AppId'}]
+    get:
+      operationId: getApp
+      responses:
+        '200': {description: App details}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      operationId: deleteApp
+      description: >-
+        Requires current app:manage and application OWNER (or tenant manager), with data management enabled.
+        Permanently drops every bound dev/prod schema and its generated roles, removes revisions, unshared source blobs,
+        grants, migrations and releases. Tenant membership and shared datasources remain. Failed external cleanup keeps
+        the catalog so the same deletion can be retried; datasource transactions are independent.
+      responses:
+        '204': {description: Application and all its runtime data physically deleted}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: Cleanup incomplete or namespace ownership mismatch; retry after resolving the cause}
+  /v1/tenants/{tenantId}/apps/{appId}/deletion-artifacts:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/AppId'}]
+    get:
+      operationId: appDeletionArtifacts
+      description: >-
+        app:manage/OWNER before deletion; a tenant manager may also read this after deletion to refresh references.
+        The trusted DSH host persists pageDigests before DELETE and only removes page snapshots absent from
+        retainedPageDigests and other local applications' snapshot records.
+      responses:
+        '200':
+          description: Snapshot digests owned by this app and digests still referenced by other apps
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pageDigests, retainedPageDigests]
+                properties:
+                  pageDigests: {type: array, items: {type: string, pattern: '^[0-9a-f]{64}$'}}
+                  retainedPageDigests: {type: array, items: {type: string, pattern: '^[0-9a-f]{64}$'}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /v1/tenants/{tenantId}/apps/{appId}/grants/{principalId}:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/AppId'}, {$ref: '#/components/parameters/PrincipalId'}]
+    put:
+      operationId: grantApp
+      description: Requires current app:manage; target must be active tenant member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: {type: string, enum: [OWNER, EDITOR, VIEWER]}
+      responses:
+        '204': {description: App grant created or updated}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    delete:
+      operationId: revokeAppGrant
+      description: Requires current app:manage; tenant administrators retain implicit management authority
+      responses:
+        '204': {description: App grant removed; existing tokens lose grant immediately}
+        '403': {$ref: '#/components/responses/Forbidden'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    TenantId: {name: tenantId, in: path, required: true, schema: {type: string, format: uuid}}
+    AppId: {name: appId, in: path, required: true, schema: {type: string, format: uuid}}
+    PrincipalId: {name: principalId, in: path, required: true, schema: {type: string, format: uuid}}
+  responses:
+    Unauthenticated: {description: Authentication required; no credential details in response}
+    Forbidden: {description: Authenticated request lacks operation permission}
+    NotFound: {description: Resource absent or inaccessible; same external response}

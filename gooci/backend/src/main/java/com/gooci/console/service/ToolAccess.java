@@ -44,7 +44,61 @@ public class ToolAccess {
         return rows.getFirst();
     }
 
+    public static final String ZHIGU_APP = "AI_ZHIGU";
+    public record Effective(String service, boolean zhigu, boolean classic, String defaultVersion) {}
+
+    private Effective policy(Actor actor) {
+        var rows = db.query("SELECT service,zhigu,classic,default_version FROM gooci_console.ai_effective(?,?)",
+                (rs, i) -> new Effective(rs.getString(1),rs.getBoolean(2),rs.getBoolean(3),rs.getString(4)),
+                actor.enterprise,actor.userId);
+        if (rows.size()!=1) throw denied();
+        return rows.getFirst();
+    }
+
+    public Effective effective(String enterprise, String userId) {
+        Actor member = actor(userId,false);
+        if (!member.enterprise.equals(enterprise)) throw denied();
+        Effective rights = policy(member);
+        if (!"LEGACY".equals(rights.service)) return rights;
+        boolean classic = catalog(member).stream().anyMatch(t ->
+                com.gooci.console.common.AiFamily.HUB.equals(t.appCode) && t.usable(member));
+        return new Effective("LEGACY",false,classic,classic ? "CLASSIC" : null);
+    }
+
+    private static boolean ai(Tool tool) {
+        return ZHIGU_APP.equals(tool.appCode) || com.gooci.console.common.AiFamily.member(tool.appCode);
+    }
+
+    // 入口和交接凭证共用这份列表。先过滤拒绝项，防止通用工具或管理员标志越过企业策略。
+    static List<Tool> applyPolicy(List<Tool> catalog, Effective policy) {
+        var result = new java.util.ArrayList<Tool>();
+        for (Tool t : catalog) {
+            if (!ai(t)) {
+                result.add(t);
+                continue;
+            }
+            boolean zhigu = ZHIGU_APP.equals(t.appCode);
+            if ("LEGACY".equals(policy.service)) {
+                if (!zhigu) result.add(t);
+                continue;
+            }
+            if ("OFF".equals(policy.service) || !(zhigu ? policy.zhigu : policy.classic)) continue;
+            // 新授权只替代版本分配，仍须应用上线、满足个人所有权及子功能原权限。
+            if (zhigu || com.gooci.console.common.AiFamily.HUB.equals(t.appCode)) {
+                result.add(new Tool(t.id,t.appCode,t.appName,t.entryPath,t.online,t.general,t.personal,
+                        t.authorId,t.revision,true));
+            } else result.add(t);
+        }
+        return result;
+    }
+
     List<Tool> tools(Actor actor) {
+        List<Tool> catalog = catalog(actor);
+        if (catalog.stream().noneMatch(ToolAccess::ai)) return catalog;
+        return applyPolicy(catalog,policy(actor));
+    }
+
+    private List<Tool> catalog(Actor actor) {
         return db.query(JoinColumns.sql(db, """
             SELECT o.ID,o.APP_CODE,o.APP_NAME,o.ENTRY_PATH,o.HIDE_FLAG,p.GENERAL_FLAG,p.PERSONAL,
                    p.OWNER_ID,p.REVISION_NO,

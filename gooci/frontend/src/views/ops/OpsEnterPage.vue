@@ -9,7 +9,58 @@
         <p class="sub">{{ enter ? `租户编码 ${enter.enterCode || '—'} · ${[enter.industryName, enter.salesOwner ? '责任销售 ' + enter.salesOwner : null].filter(Boolean).join(' · ') || '—'}` : '加载租户…' }}</p>
       </div>
       <div class="right" v-if="enter">
+        <el-button size="small" type="primary" plain :loading="aiLoading" @click="editAi">编辑 AI 服务</el-button>
         <el-button size="small" type="warning" plain :disabled="enter.holdFlag === '1'" @click="holdOpen = true">人工续费</el-button>
+        <el-dialog v-model="aiOpen" append-to-body width="min(860px, 94vw)" :title="`编辑 AI 服务 · ${enter.enterName}`"
+          :close-on-click-modal="false" :close-on-press-escape="!aiSaving" :show-close="!aiSaving" destroy-on-close>
+          <el-form label-position="top" :disabled="aiSaving" @submit.prevent="saveAi">
+            <p v-if="aiLegacy" class="ops-lead">当前沿用经典版原权限。选择服务并保存后，将改用下方规则。</p>
+            <el-form-item label="AI 服务" required>
+              <el-radio-group v-model="aiDraft.service" @change="changeAiService">
+                <el-radio v-for="(name, code) in aiLabels" :key="code" :label="code">{{ name }}</el-radio>
+              </el-radio-group>
+            </el-form-item>
+            <p v-if="aiDraft.service === 'OFF'">保存将清除该企业的规则，所有员工都不能使用 AI。</p>
+            <template v-else-if="aiDraft.service !== 'LEGACY'">
+              <el-form-item label="默认版本" required>
+                <el-radio-group v-model="aiDraft.defaultVersion">
+                  <el-radio v-for="code in aiVersions.filter(v => v !== 'BOTH')" :key="code" :label="code">{{ aiLabels[code] }}</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <h3>授权范围</h3>
+              <p>全员、部门和员工授权合并生效。没有匹配规则的员工无权限。切换服务后请核对各条规则的版本。</p>
+              <div v-for="(rule, i) in aiDraft.rules" :key="i" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+                <el-select v-model="rule.scope" style="width:130px" :aria-label="`第 ${i+1} 条授权范围`"
+                  @change="rule.targetId = ''; rule.includeChildren = false">
+                  <el-option label="全部员工" value="ALL" />
+                  <el-option label="指定部门" value="DEPT" />
+                  <el-option label="指定员工" value="USER" />
+                </el-select>
+                <el-select v-if="rule.scope !== 'ALL'" v-model="rule.targetId" filterable style="flex:1;min-width:165px"
+                  :placeholder="rule.scope === 'DEPT' ? '选择部门' : '选择员工'">
+                  <el-option v-for="item in aiTargets(rule.scope)" :key="item.id" :label="aiOptionLabel(item)" :value="item.id" />
+                </el-select>
+                <el-checkbox v-if="rule.scope === 'DEPT'" v-model="rule.includeChildren">包含下级部门</el-checkbox>
+                <el-select v-model="rule.version" style="width:180px" :aria-label="`第 ${i+1} 条授权版本`">
+                  <el-option v-for="code in aiVersions" :key="code" :label="aiLabels[code]" :value="code" />
+                </el-select>
+                <el-button type="danger" link @click="aiDraft.rules.splice(i,1)">移除</el-button>
+              </div>
+              <el-button plain @click="addAiRule">添加授权规则</el-button>
+            </template>
+            <el-divider />
+            <el-form-item label="查询员工当前生效权限（不含未保存修改）">
+              <el-select v-model="aiCheckUser" clearable filterable placeholder="选择员工" style="max-width:300px" @change="checkAi">
+                <el-option v-for="item in aiOptions.users" :key="item.id" :label="aiOptionLabel(item)" :value="item.id" />
+              </el-select>
+              <span role="status" style="margin-inline-start:10px">{{ aiResult }}</span>
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button :disabled="aiSaving" @click="aiOpen=false">取消</el-button>
+            <el-button type="primary" :disabled="aiDraft.service === 'LEGACY'" :loading="aiSaving" @click="saveAi">保存</el-button>
+          </template>
+        </el-dialog>
         <el-button size="small" plain :disabled="enter.holdFlag !== '1'" @click="unholdOpen = true">解冻</el-button>
         <el-button size="small" type="danger" plain @click="retireOpen = true">注销</el-button>
       </div>
@@ -198,6 +249,116 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import opsHttp from '../../api/opsHttp'
+
+const aiRoute = useRoute()
+const aiLabels = { OFF: '未开通', ZHIGU: '智谷 AI（正式版）', CLASSIC: 'GOOCI AI（经典版）', BOTH: '双版本开通' }
+const aiOpen = ref(false)
+const aiLoading = ref(false)
+const aiSaving = ref(false)
+const aiLegacy = ref(false)
+const aiDraft = ref({ service: 'LEGACY', defaultVersion: null, rules: [] })
+const aiOptions = ref({ departments: [], users: [] })
+const aiCheckUser = ref('')
+const aiResult = ref('')
+const aiEnterprise = ref('')
+const aiVersions = computed(() => aiDraft.value.service === 'BOTH' ? ['ZHIGU', 'CLASSIC', 'BOTH'] : [aiDraft.value.service])
+const aiUrl = id => `/enters/${encodeURIComponent(id)}/ai`
+const aiTargets = scope => scope === 'DEPT' ? aiOptions.value.departments : aiOptions.value.users
+const aiOptionLabel = item => `${item.name} · ${item.code || item.id}`
+let aiRevision = 0
+watch(() => aiRoute.params.id, () => {
+  aiRevision++
+  aiOpen.value = aiLoading.value = aiSaving.value = false
+  aiEnterprise.value = ''
+})
+
+async function editAi() {
+  const id = aiRoute.params.id
+  if (!id || aiLoading.value || aiSaving.value) return
+  const revision = ++aiRevision
+  aiLoading.value = true
+  try {
+    const [policy, options] = await Promise.all([
+      opsHttp.get(aiUrl(id)), opsHttp.get(`${aiUrl(id)}/options`)
+    ])
+    if (revision !== aiRevision || aiRoute.params.id !== id) return
+    // 旧工作台或未迁移的后端不能作为编辑目标，不以空配置代替读取失败。
+    if (!policy || !['LEGACY', ...Object.keys(aiLabels)].includes(policy.service) || !Array.isArray(policy.rules)
+        || !Array.isArray(options?.departments) || !Array.isArray(options?.users)) throw new Error('配置不可用')
+    aiEnterprise.value = id
+    aiDraft.value = policy
+    aiOptions.value = options
+    aiLegacy.value = policy.service === 'LEGACY'
+    aiCheckUser.value = aiResult.value = ''
+    aiOpen.value = true
+  } catch {
+    if (revision === aiRevision) ElMessage.error('未能读取企业 AI 授权，请确认工作台版本和数据库迁移状态。')
+  } finally {
+    if (revision === aiRevision) aiLoading.value = false
+  }
+}
+
+function changeAiService(service) {
+  const draft = aiDraft.value
+  if (service === 'OFF') {
+    draft.defaultVersion = null
+  } else if (service === 'BOTH') {
+    draft.defaultVersion ||= 'ZHIGU'
+  } else {
+    draft.defaultVersion = service
+    // 不把原本仅限另一版本的规则自动改为当前版本，以免扩大授权。
+    draft.rules = draft.rules.filter(rule => [service, 'BOTH'].includes(rule.version))
+    draft.rules.forEach(rule => { rule.version = service })
+  }
+}
+
+function addAiRule() {
+  aiDraft.value.rules.push({ scope: 'USER', targetId: '', includeChildren: false, version: aiDraft.value.defaultVersion })
+}
+
+async function saveAi() {
+  const id = aiEnterprise.value
+  const revision = aiRevision
+  if (!aiOpen.value || !id || id !== aiRoute.params.id || aiSaving.value) return
+  const { service, defaultVersion, rules } = aiDraft.value
+  if (!Object.hasOwn(aiLabels, service)) return
+  const active = service === 'OFF' ? [] : rules
+  if (active.some(rule => rule.scope !== 'ALL' && !aiTargets(rule.scope).some(item => item.id === rule.targetId))) {
+    return ElMessage.warning('请为每条规则选择本企业的有效部门或员工。')
+  }
+  aiSaving.value = true
+  try {
+    if (!active.length) {
+      try {
+        await ElMessageBox.confirm('保存后，本企业所有员工都将无法使用 AI。是否继续？', '确认授权范围', { type: 'warning' })
+      } catch { return }
+    }
+    if (revision !== aiRevision || id !== aiRoute.params.id || !aiOpen.value) return
+    const saved = await opsHttp.post(aiUrl(id), { service, defaultVersion, rules: active })
+    if (revision !== aiRevision) return
+    if (saved?.service !== service || !Array.isArray(saved.rules)) throw new Error('无法确认保存结果')
+    aiOpen.value = false
+    ElMessage.success('企业 AI 授权已保存')
+  } catch {
+    if (revision === aiRevision) ElMessage.error('保存未确认，请重新读取并核对规则。')
+  } finally {
+    if (revision === aiRevision) aiSaving.value = false
+  }
+}
+
+async function checkAi(userId) {
+  const revision = aiRevision
+  aiResult.value = userId ? '查询中…' : ''
+  if (!userId) return
+  try {
+    const result = await opsHttp.get(`${aiUrl(aiEnterprise.value)}/effective`, { params: { userId } })
+    if (revision !== aiRevision || aiCheckUser.value !== userId) return
+    const versions = [result.zhigu && '智谷 AI', result.classic && 'GOOCI AI'].filter(Boolean)
+    aiResult.value = versions.length ? `${versions.join('、')} · 默认：${aiLabels[result.defaultVersion]}` : '无 AI 权限'
+  } catch {
+    if (revision === aiRevision && aiCheckUser.value === userId) aiResult.value = '查询失败，请检查员工与企业状态。'
+  }
+}
 
 const HOLD_REASONS = ['欠费', '恶意', '客户要求', '合同终止']
 const route = useRoute()

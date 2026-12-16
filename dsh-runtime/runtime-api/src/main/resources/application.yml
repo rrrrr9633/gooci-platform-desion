@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: dsh-runtime-api
+  threads:
+    # Requests waiting in the database concurrency queue (up to dsh.capacity.queue-wait-ms) must not hold platform threads.
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://${DB_MASTER_HOST:192.168.0.223}:${DB_MASTER_PORT:5432}/${DB_MASTER_DATABASE:gooci_dsh_apps}?stringtype=unspecified
+    username: ${DB_MASTER_USERNAME:postgres}
+    password: ${DB_MASTER_PASSWORD}
+    # Control plane only; business transactions use the pool sized by dsh.capacity.db-concurrency.
+    hikari:
+      maximum-pool-size: ${DSH_CONTROL_POOL_SIZE:24}
+      minimum-idle: 4
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+  tomcat:
+    max-http-form-post-size: 48KB
+    accept-count: 1000
+    max-connections: 10000
+dsh:
+  control:
+    schema: ${DSH_CONTROL_SCHEMA:dsh_runtime_control}
+  # The one capacity setting (docs/m5-capacity.md): business transactions held at once on this node; beyond it requests
+  # queue at most queue-wait-ms, then get 429 with Retry-After. No per-tenant or per-application limit.
+  capacity:
+    db-concurrency: ${DSH_DB_CONCURRENCY:32}
+    queue-wait-ms: ${DSH_QUEUE_WAIT_MS:1000}
+    queue-limit: ${DSH_QUEUE_LIMIT:5000}
+# All runtime.auth trust and signing properties must be supplied explicitly.
+# No keys are generated and no development authentication bypass exists in the application.
