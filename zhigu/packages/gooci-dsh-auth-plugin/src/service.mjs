@@ -200,8 +200,16 @@ export class AuthService {
 
     try {
       const external = Boolean(this.integration) && /^\/(?:openapi\/v1\/|embed\/|\.well-known\/gooci-jwks\.json(?:\?|$)|assets\/gooci-embed\.js(?:\?|$))/.test(request.url ?? '')
-      this.trust(request, false, external)
+      const launch = request.method === 'GET' && /^\/gooci\/enter(?:\?|$)/.test(request.url ?? '')
+      // Keep Host/path validation; only the exact handoff has its own cross-origin navigation policy.
+      this.trust(request, false, external || launch)
       const url = new URL(request.url, this.origin)
+      if (url.pathname === '/gooci/enter') {
+        if (!launch) throw new HttpError(405, 'INVALID_METHOD', '无效的登录请求。')
+        const { enter } = await import('./workbench.mjs')
+        await enter(this, request, response, url)
+        return
+      }
       if (this.integration && await this.integration.handle(request, response, url)) return
       if (publicStaticRequest && ['GET', 'HEAD'].includes(request.method) && (publicMetadata.has(url.pathname) || !this.assets.has(url.pathname) && /^\/assets\/[A-Za-z0-9._-]+\.(?:js|css|woff2?|svg|png)$/.test(url.pathname))) {
         await publicStaticRequest(); return

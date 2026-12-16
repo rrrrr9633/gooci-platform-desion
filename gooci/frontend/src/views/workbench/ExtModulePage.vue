@@ -40,8 +40,12 @@ async function load() {
   }
   if (AI_CODES.has(appCode.value)) {
     try {
-      const app = (board.value.apps || []).find((item) => item.appCode === appCode.value)
-        || (board.value.apps || []).find((item) => item.appCode === 'AI_HUB')
+      const apps = board.value.apps || []
+      if (appCode.value === 'AI_HUB' && fn.value === 'AI_ZHIGU') {
+        throw new Error('请从智谷独立入口打开')
+      }
+      const app = apps.find((item) => item.appCode === appCode.value)
+        || (appCode.value !== 'AI_ZHIGU' && apps.find((item) => item.appCode === 'AI_HUB'))
       if (!app || app.canLaunch === false) {
         hub.value = { error: '当前账号没有可用的 AI 入口。' }
         return
