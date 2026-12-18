@@ -9,6 +9,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { AI_CODES, YANWEI_CODES, openAiLaunch, openPublicModule, openYanweiLaunch } from '../../api/moduleLaunch'
 import http from '../../api/http'
+import { isReleasedApp } from '../../api/aiRelease.mjs'
 
 const route = useRoute()
 const board = ref({ apps: [] })
@@ -27,6 +28,10 @@ const statusText = computed(() => {
 
 async function load() {
   hub.value = null
+  if (!isReleasedApp(appCode.value) || (appCode.value === 'AI_HUB' && !isReleasedApp(fn.value))) {
+    hub.value = { error: '该应用暂未开放。' }
+    return
+  }
   try {
     board.value = await http.get('/console/biz/apps')
   } catch {
@@ -34,7 +39,7 @@ async function load() {
   }
   if (YANWEI_CODES.has(appCode.value)) {
     if (!(await openYanweiLaunch(appCode.value, true))) {
-      hub.value = { error: '延伟入口未签发，请确认延伟已在 20007 启动' }
+      hub.value = { error: '延伟入口未签发，请联系运营人员检查应用开通及服务地址。' }
     }
     return
   }
@@ -42,7 +47,7 @@ async function load() {
     try {
       const apps = board.value.apps || []
       if (appCode.value === 'AI_HUB' && fn.value === 'AI_ZHIGU') {
-        throw new Error('请从智谷独立入口打开')
+        throw new Error('当前账号没有可用的 AI 入口。')
       }
       const app = apps.find((item) => item.appCode === appCode.value)
         || (appCode.value !== 'AI_ZHIGU' && apps.find((item) => item.appCode === 'AI_HUB'))
@@ -50,11 +55,14 @@ async function load() {
         hub.value = { error: '当前账号没有可用的 AI 入口。' }
         return
       }
-      await openAiLaunch(
+      const opened = await openAiLaunch(
         appCode.value === 'AI_HUB' && fn.value ? fn.value : appCode.value,
         true,
         app?.publicUrl
       )
+      if (!opened) {
+        hub.value = { error: 'AI 入口未能打开，请联系运营人员核对服务地址和企业绑定。' }
+      }
     } catch {
       hub.value = { error: '当前账号没有可用的 AI 入口。' }
     }

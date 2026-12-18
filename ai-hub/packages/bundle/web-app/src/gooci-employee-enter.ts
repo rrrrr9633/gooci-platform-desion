@@ -29,7 +29,7 @@ export function goociEmployeeEnterRoute(publicOrigin: string): WebRoute {
         res.end()
         return
       }
-      res.end(`<!doctype html><meta charset="utf-8"><title>谷器</title><body><script>
+      res.end(`<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>谷器</title><body><script>
 const params = new URLSearchParams(location.search)
 const code = params.get('code')
 const fn = params.get('fn')

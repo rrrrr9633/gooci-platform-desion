@@ -310,6 +310,8 @@ export interface SessionForkValue {
 
 /** Session prompt request. */
 export interface SessionPromptRequest {
+  /** Immutable tenant revision ids for this submission only, never added to message history. */
+  readonly skillRevisions?: readonly string[]
   /** Client-minted identity persisted on the exact accepted user message. */
   readonly requestId: SessionRequestId
   readonly sessionId: SessionId

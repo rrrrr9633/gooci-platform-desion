@@ -38,12 +38,35 @@ public class CloudDeploymentRegistry {
         String kind = edition == null ? "" : edition.trim();
         this.cloud = "cloud".equals(kind);
         this.local = "local".equals(kind);
-        this.localOrigin = local ? LocalInstallOrigin.normalize(localOrigin) : LocalInstallOrigin.DEFAULT;
+        this.localOrigin = local && CLASSIC_LOOPBACK.equals(localOrigin)
+                ? CLASSIC_LOOPBACK : local ? LocalInstallOrigin.normalize(localOrigin) : LocalInstallOrigin.DEFAULT;
         this.localDeploymentId = localDeploymentId == null || localDeploymentId.isBlank()
                 ? LocalInstallOrigin.DEFAULT_DEPLOYMENT_ID : localDeploymentId.trim();
         if (!this.localDeploymentId.matches("[0-9a-fA-F-]{36}")) {
             throw new IllegalArgumentException("Invalid GOOCI_LOCAL_DEPLOYMENT_ID");
         }
+    }
+
+    private static final String CLASSIC_LOOPBACK = "http://127.0.0.1:20004";
+
+    @Value("${gooci.classic.local-enterprise-id:}")
+    private String classicEnterprise = "";
+
+    private boolean scopedClassic() {
+        return local && CLASSIC_LOOPBACK.equals(localOrigin);
+    }
+
+    // A dedicated local deployment belongs to the configured tenant, never to the first visitor.
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    @Transactional
+    public void registerClassicInstance() {
+        if (!scopedClassic()) return;
+        if (classicEnterprise.isBlank() || !UUID.fromString(classicEnterprise).toString().equals(classicEnterprise)
+                || !UUID.fromString(localDeploymentId).toString().equals(localDeploymentId)
+                || LocalInstallOrigin.DEFAULT_DEPLOYMENT_ID.equals(localDeploymentId)) {
+            throw new IllegalStateException("经典版必须显式绑定企业和独立部署标识");
+        }
+        ensureLocal(classicEnterprise);
     }
 
     boolean acceptsPublication(String deploymentId) {
@@ -65,12 +88,18 @@ public class CloudDeploymentRegistry {
     @Transactional
     public Deployment ensureLocal(String enterId) {
         if (!local) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (scopedClassic() && (classicEnterprise.isBlank() || !classicEnterprise.equals(enterId))) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "该企业未绑定经典版部署");
+        }
         var company = jdbc.query("SELECT ID FROM TM_ENTER WHERE ID = ? AND IS_DELETE = '0' FOR UPDATE",
                 (rs, n) -> rs.getString(1), enterId);
         if (company.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "企业不存在");
         Deployment current = find(enterId);
         if (current != null && current.id().equals(localDeploymentId) && current.publicOrigin().equals(localOrigin)) {
             return current;
+        }
+        if (scopedClassic() && current != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "已有经典版部署，拒绝自动替换");
         }
         try {
             if (current == null) {

@@ -46,7 +46,7 @@ public class ZhiguLaunchCheck {
                 row = new Object[] {ticket[1], ticket[3], ticket[4]};
             } else if (sql.contains("SELECT TS_ENTER_ID")) row = new Object[] { company };
             else if (sql.contains("u.ROLE_NAME")) row = new Object[] {USER, company, "employee"};
-            else if (sql.contains("ai_effective")) row = new Object[] {"ON", granted, true, "CLASSIC"};
+            else if (sql.contains("ai_effective")) row = new Object[] {"BOTH", granted, true};
             else if (sql.toUpperCase(Locale.ROOT).contains("TM_APP_OPEN"))
                 row = new Object[] {"app", Z, "Zhigu", "/", "0", "0", "0", USER, 1, "1"};
             else throw new AssertionError(sql);
@@ -61,8 +61,14 @@ public class ZhiguLaunchCheck {
                         default -> throw new AssertionError(method.getName());
                     };
                 });
-            try { return List.of(mapper.mapRow(result, 0)); }
-            catch (SQLException ex) { throw new AssertionError(ex); }
+            try {
+                T first = mapper.mapRow(result, 0);
+                if (!sql.toUpperCase(Locale.ROOT).contains("TM_APP_OPEN")) return List.of(first);
+                row[0] = "classic-app";
+                row[1] = HUB;
+                row[2] = "Classic";
+                return List.of(first, mapper.mapRow(result, 1));
+            } catch (SQLException ex) { throw new AssertionError(ex); }
         }
     }
     static String digest(String value) throws Exception {
@@ -97,7 +103,7 @@ public class ZhiguLaunchCheck {
         var legacy = service(db,false);
         LoginUserHolder.setUserId(USER);
         try {
-            denied(404, () -> legacy.issue(Z));
+            denied(503, () -> legacy.issue(Z));
             var classic = api.issue(HUB);
             var launch = api.issue(Z);
             check(OLD_URL.equals(classic.publicOrigin()) && NEW_URL.equals(launch.publicOrigin()));
@@ -111,7 +117,7 @@ public class ZhiguLaunchCheck {
             denied(403, () -> api.snapshot(NEW,SECOND,USER));
             db.granted = true;
             db.company = "other";
-            denied(404, () -> api.issue(Z));
+            denied(503, () -> api.issue(Z));
             denied(403, () -> api.snapshot(NEW,SECOND,USER));
             db.company = COMPANY;
             var identity = api.redeem(NEW,SECOND,launch.code());

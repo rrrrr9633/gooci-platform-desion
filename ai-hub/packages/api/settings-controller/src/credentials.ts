@@ -82,6 +82,7 @@ export class CredentialsController extends TypertRemoteService {
   @Remote
   async describe(refs: string[]): Promise<Record<string, CredentialInfo>> {
     const request = parseRequest('credentials.describe', describeRequestSchema, { refs })
+    if (process.env.GOOCI_CLASSIC_CHILD) return {}
     const branded = request.refs.map(ref => [ref, credentialRef(ref)] as const)
     const credentials = this.provider()
     const entries = await Promise.all(branded.map(async ([ref, key]) =>
@@ -139,6 +140,7 @@ export class CredentialsController extends TypertRemoteService {
    * the reference, so no failure path can carry the value back out.
    */
   private async write(ref: string, write: () => Promise<void>): Promise<void> {
+    if (process.env.GOOCI_CLASSIC_CHILD) throw new RemoteError('credential/rejected', '模型凭据由平台管理', { ref })
     try {
       await write()
     } catch (error: unknown) {

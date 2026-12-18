@@ -62,6 +62,11 @@ public class AiPackBus {
     @org.springframework.beans.factory.annotation.Autowired
     private ToolAccess tools;
 
+    // Both AI launchers consume business packs; neither is a pack provider.
+    private static boolean isAiEntry(String code) {
+        return ToolAccess.ZHIGU_APP.equals(code) || AiFamily.member(code);
+    }
+
     public List<AiPackView> packs() {
         String enterId = requireEnterId();
         var permitted = tools.visible().stream().map(ToolAccess.Tool::id).collect(java.util.stream.Collectors.toSet());
@@ -70,7 +75,7 @@ public class AiPackBus {
                 .orderByAsc(AppOpen::getSortNo));
         List<AiPackView> views = new ArrayList<>();
         for (AppOpen row : rows) {
-            if (!permitted.contains(row.getId()) || AiFamily.member(row.getAppCode())) continue;
+            if (!permitted.contains(row.getId()) || isAiEntry(row.getAppCode())) continue;
             if ("1".equals(row.getHideFlag())) continue;
             views.add(toView(row));
         }
@@ -120,7 +125,7 @@ public class AiPackBus {
 
     private AppOpen open(String appCode) {
         if (appCode == null || appCode.isBlank()) throw new BusinessException("缺少模块编码");
-        if (AiFamily.member(appCode)) throw new BusinessException("AI 功能走中台门口，不走模块总线");
+        if (isAiEntry(appCode)) throw new BusinessException("AI 功能走中台门口，不走模块总线");
         String enterId = requireEnterId();
         AppOpen row = appOpenMapper.selectOne(new LambdaQueryWrapper<AppOpen>()
                 .eq(AppOpen::getTsEnterId, enterId)

@@ -45,11 +45,16 @@ public class ToolAccess {
     }
 
     public static final String ZHIGU_APP = "AI_ZHIGU";
-    public record Effective(String service, boolean zhigu, boolean classic, String defaultVersion) {}
+    public record Effective(String service, boolean zhigu, boolean classic) {
+        public Effective {
+            zhigu = zhigu && ("BOTH".equals(service) || "ZHIGU".equals(service));
+            classic = classic && ("BOTH".equals(service) || "CLASSIC".equals(service));
+        }
+    }
 
     private Effective policy(Actor actor) {
-        var rows = db.query("SELECT service,zhigu,classic,default_version FROM gooci_console.ai_effective(?,?)",
-                (rs, i) -> new Effective(rs.getString(1),rs.getBoolean(2),rs.getBoolean(3),rs.getString(4)),
+        var rows = db.query("SELECT service,zhigu,classic FROM gooci_console.ai_effective(?,?)",
+                (rs, i) -> new Effective(rs.getString(1),rs.getBoolean(2),rs.getBoolean(3)),
                 actor.enterprise,actor.userId);
         if (rows.size()!=1) throw denied();
         return rows.getFirst();
@@ -58,11 +63,7 @@ public class ToolAccess {
     public Effective effective(String enterprise, String userId) {
         Actor member = actor(userId,false);
         if (!member.enterprise.equals(enterprise)) throw denied();
-        Effective rights = policy(member);
-        if (!"LEGACY".equals(rights.service)) return rights;
-        boolean classic = catalog(member).stream().anyMatch(t ->
-                com.gooci.console.common.AiFamily.HUB.equals(t.appCode) && t.usable(member));
-        return new Effective("LEGACY",false,classic,classic ? "CLASSIC" : null);
+        return policy(member);
     }
 
     private static boolean ai(Tool tool) {
@@ -78,12 +79,8 @@ public class ToolAccess {
                 continue;
             }
             boolean zhigu = ZHIGU_APP.equals(t.appCode);
-            if ("LEGACY".equals(policy.service)) {
-                if (!zhigu) result.add(t);
-                continue;
-            }
-            if ("OFF".equals(policy.service) || !(zhigu ? policy.zhigu : policy.classic)) continue;
-            // 新授权只替代版本分配，仍须应用上线、满足个人所有权及子功能原权限。
+            if (!(zhigu ? policy.zhigu : policy.classic)) continue;
+            // 企业与员工授权不替代应用上线、个人所有权及子功能原权限。
             if (zhigu || com.gooci.console.common.AiFamily.HUB.equals(t.appCode)) {
                 result.add(new Tool(t.id,t.appCode,t.appName,t.entryPath,t.online,t.general,t.personal,
                         t.authorId,t.revision,true));

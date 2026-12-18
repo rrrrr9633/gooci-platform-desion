@@ -57,7 +57,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { assertUsableApiKey, LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
+import { assertUsableApiKey, LlmError, managedModels, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import type { AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigurableProvider } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-settings'
@@ -144,6 +144,22 @@ function directoryEntries(
 /** Register one generic pi-ai adapter for all configured provider routes. */
 export function apply(ctx: Context, config: Config): void {
   let current: () => Config = () => config
+  const policy = managedModels
+  if (policy) {
+    let previous: readonly string[] | undefined
+    let snapshot: Config = {}
+    current = () => {
+      const routes = policy.routes
+      if (routes !== previous) {
+        const models = routes.filter(r => r.startsWith('custom/')).map(r => ({ id: r.slice(7), name: `@${r}` }))
+        snapshot = { providers: models.length ? {
+          custom: { baseURL: policy.url('custom'), api: 'openai-completions', models },
+        } : {} }
+        previous = routes
+      }
+      return snapshot
+    }
+  }
   let lastRaw: Config | undefined
   let memoized: ReadonlyMap<string, ResolvedPiAiProviderProfile> | undefined
   /**
@@ -169,6 +185,7 @@ export function apply(ctx: Context, config: Config): void {
     provider: string,
     profile: ResolvedPiAiProviderProfile,
   ): Promise<string | undefined> => {
+    if (managedModels) return managedModels.token()
     const ref = profile.apiKeyEnv
     // Only a profile that names no credential at all defers to pi-ai's
     // provider-native discovery. Once one is named, a miss must fail loud:
@@ -216,7 +233,7 @@ export function apply(ctx: Context, config: Config): void {
   // Scoped to the authorization seam rather than injected outright, because a
   // composition without it (headless, ACP) simply has no surface to sign in
   // from, while everything else this plugin does still works.
-  ctx.inject(['authorization'], (authorized) => { registerPiAiFlows(authorized, auth) })
+  if (!managedModels) ctx.inject(['authorization'], (authorized) => { registerPiAiFlows(authorized, auth) })
   // The full installed catalog is configurable from the moment the plugin
   // mounts — dormant or not — so configuration surfaces can offer every
   // pi-ai provider before any route exists. Hand-declared routes join it as
@@ -238,7 +255,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     directoryFacts = entries
   }
-  ensureDirectory()
+  if (!managedModels) ensureDirectory()
   /** Host-owned request inputs for discovery of one configured route. */
   const storedDiscoveryProfile = (
     provider: string | undefined,
@@ -257,7 +274,7 @@ export function apply(ctx: Context, config: Config): void {
   // except the stored credential and deployment-owned headers: the curated UI
   // accepts neither, so an already-configured route supplies both inside the
   // Host rather than widening the discovery request.
-  ctx.llm.registerModelDiscovery(NS, (request, signal) => discoverModels(
+  if (!managedModels) ctx.llm.registerModelDiscovery(NS, (request, signal) => discoverModels(
     { ...request, ...signal === undefined ? {} : { signal } },
     () => storedDiscoveryProfile(request.provider),
   ))
@@ -291,6 +308,10 @@ export function apply(ctx: Context, config: Config): void {
     registeredFacts = facts
   }
   ensureRegistrationFacts()
+  if (policy) {
+    ctx.effect(() => policy.subscribe(ensureRegistrationFacts))
+    return
+  }
 
   ctx.inject(['settings'], (settingsCtx) => {
     let registering = true

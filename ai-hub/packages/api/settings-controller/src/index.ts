@@ -30,6 +30,8 @@ import type { AgentPresetDirectoryOpenValue, SettingsDocumentOpenValue } from '.
 export { CredentialsController } from './credentials.ts'
 export type * from './types.ts'
 
+const managed = Boolean(process.env.GOOCI_CLASSIC_CHILD)
+const protectedSection = (ns: string) => managed && /^(?:llm(?:-|$)|agent-default-model$|credentials(?:-|$))/.test(ns)
 const settingsNamespaceRequestSchema = z.object({ ns: z.string().min(1) })
 
 /** Native document-opening policy. */
@@ -118,8 +120,8 @@ export class SettingsController extends TypertRemoteService {
     const settings = this.provider()
     return {
       writable: settings.writable,
-      hasDocument: settings.documentPath !== undefined,
-      namespaces: settings.describe({ redactSecrets: true }).map(namespaceView),
+      hasDocument: !managed && settings.documentPath !== undefined,
+      namespaces: settings.describe({ redactSecrets: true }).filter(d => !protectedSection(String(d.ns))).map(namespaceView),
     }
   }
 
@@ -193,6 +195,7 @@ export class SettingsController extends TypertRemoteService {
    */
   @Remote
   async openSettingsDocument(signal: AbortSignal): Promise<SettingsDocumentOpenValue> {
+    if (managed) throw new RemoteError('settings/rejected', '配置文件由平台管理', { ns: 'settings' })
     const settings = this.provider()
     if (isAborted(signal)) throw new RemoteError('gateway/cancelled', 'settings document open was aborted', {})
     let path: string | undefined
@@ -269,6 +272,7 @@ export class SettingsController extends TypertRemoteService {
     }
     const settings = this.provider()
     const namespace = parsed.data.ns
+    if (protectedSection(namespace)) throw new RemoteError('settings/rejected', '模型由平台管理', { ns: namespace })
     try {
       if (mode === 'update') await settings.update(namespace, input, expectedRevision)
       else if (mode === 'replace') await settings.replace(namespace, input, expectedRevision)

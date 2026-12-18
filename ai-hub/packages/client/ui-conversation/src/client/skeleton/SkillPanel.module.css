@@ -1,0 +1,38 @@
+.skills, .chips, .dialog nav, .dialog footer, .dialog header {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.skills { font-size: 13px; margin: 4px 0 8px; min-width: 0; }
+.skills button {
+  cursor: pointer; font: inherit; color: inherit; background: transparent;
+  padding: 5px 10px; border: 1px solid #8092aa55; border-radius: 8px; overflow-wrap: anywhere;
+}
+.skills button:hover:not(:disabled), .skills button[aria-pressed=true], .dialog footer button:last-child:not(:disabled) {
+  background: #2460cc; color: white; border-color: #2460cc;
+}
+.skills button:disabled { opacity: .55; cursor: default; }
+.dialog {
+  color: CanvasText; background: Canvas; border: 0; border-radius: 16px; box-shadow: 0 8px 50px #10192830;
+  padding: 20px; margin: auto; width: min(620px, 94vw); max-height: 85dvh; overflow: auto;
+  font: 14px/1.55 system-ui, sans-serif; box-sizing: border-box; overflow-wrap: anywhere;
+}
+.dialog::backdrop { background: #10182865; }
+.dialog header { justify-content: space-between; font-size: 16px; }
+.dialog nav { margin: 14px 0; }
+.dialog [role=status] { color: #3673c6; }
+.dialog fieldset { min-inline-size: 0; border: none; padding: 0; margin: 12px 0 0; }
+.dialog article { border-bottom: 1px solid #8092aa50; padding: 12px 0; }
+.dialog label { display: block; margin: 12px 0; }
+.dialog input:not([type=checkbox]), .dialog textarea {
+  display: block; width: 100%; margin-top: 5px; border: 1px solid #8092aa88; padding: 8px 10px;
+  box-sizing: border-box; font: inherit; border-radius: 8px; background: transparent; color: inherit; resize: vertical;
+}
+.dialog footer { margin-top: 12px; justify-content: flex-end; }
+.dialog p { margin: 8px 0; opacity: .8; }
+.dialog summary { cursor: pointer; }
+.fileRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.fileRow button { flex: none; }
+.files { max-height: 30dvh; overflow: auto; margin-top: 8px; padding: 8px; border: 1px solid #8092aa55; border-radius: 8px; }
+.diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; margin-top: 10px; }
+.diff > div { min-width: 0; }
+.dialog pre { background: #8092aa16; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere;
+  padding: 10px; margin: 6px 0; max-height: 32dvh; overflow: auto; font: 13px/1.6 ui-monospace, monospace; }

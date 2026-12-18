@@ -1,4 +1,0 @@
-{"name": "orders", "fields": [
-  {"name": "sku", "type": "TEXT", "required": true},
-  {"name": "quantity", "type": "INTEGER", "required": true},
-  {"name": "status", "type": "TEXT", "required": true}]}

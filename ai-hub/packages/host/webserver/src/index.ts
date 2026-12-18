@@ -140,6 +140,39 @@ export class WebServer extends Service {
   private listenedPort!: number
   private readonly gzip: NodeMiddleware | undefined
 
+  /** Exclusive deployment boundary, before routing (including upgrade and static fallback). */
+  private boundary?: {
+    http(req: IncomingMessage, res: ServerResponse, next: () => Promise<void>): Promise<void>
+    upgrade(req: IncomingMessage, socket: Duplex, head: Buffer, next: () => Promise<void>): Promise<void>
+  } | undefined
+
+  installBoundary(boundary: {
+    http(req: IncomingMessage, res: ServerResponse, next: () => Promise<void>): Promise<void>
+    upgrade(req: IncomingMessage, socket: Duplex, head: Buffer, next: () => Promise<void>): Promise<void>
+  }): () => void {
+    if (this.boundary) throw new Error('Web boundary already installed')
+    this.boundary = boundary
+    return () => { if (this.boundary === boundary) this.boundary = undefined }
+  }
+
+  private async dispatch(req: IncomingMessage, res: ServerResponse, next: () => Promise<void>) {
+    if (this.boundary) return this.boundary.http(req, res, next)
+    if (this.requiresBoundary()) { res.writeHead(503); res.end(); return }
+    await next()
+  }
+
+  private requiresBoundary(): boolean {
+    return this.port === 20004 || !!process.env.GOOCI_CLASSIC_CHILD || !!process.env.GOOCI_EMPLOYEE_PUBLIC_ORIGIN
+      || process.env.GOOCI_DELIVERY_EDITION === 'local'
+  }
+
+  private async dispatchUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, route: WebUpgradeRoute) {
+    const next = async () => { await route.handler(req, socket, head) }
+    if (this.boundary) return this.boundary.upgrade(req, socket, head, next)
+    if (this.requiresBoundary()) { socket.destroy(); return }
+    await next()
+  }
+
   constructor(ctx: Context, private config: Config) {
     super(ctx, 'webServer')
     const resolved = config as ResolvedConfig
@@ -241,7 +274,7 @@ export class WebServer extends Service {
     // never a process exit.
     this.server = createServer((req, res) => {
       const next = (): void => {
-        void handle(req, res).catch((err: unknown) => {
+        void this.dispatch(req, res, () => handle(req, res)).catch((err: unknown) => {
           this.ctx.logger.warn(err instanceof Error ? err : new Error(String(err)))
           if (res.headersSent) {
             res.destroy()
@@ -279,7 +312,7 @@ export class WebServer extends Service {
       }
       this.upgradedSockets.add(socket)
       try {
-        Promise.resolve(route.handler(req, socket, head)).catch((error: unknown) => {
+        this.dispatchUpgrade(req, socket, head, route).catch((error: unknown) => {
           this.ctx.logger.warn(error instanceof Error ? error : new Error(String(error)))
           socket.destroy()
         })

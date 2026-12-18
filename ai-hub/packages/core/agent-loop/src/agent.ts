@@ -243,6 +243,25 @@ export class ReactLoopAgent implements Agent {
     if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": pre-step outside running phase`)
     const signal = this.phase.abort.signal
     const claimed = this.inbox.claim(target, position.turn)
+    // Take ownership synchronously. Assembly, admission hooks and cancellation can
+    // all fail before the first step, and admission can append runtime context.
+    if (position.step === 1) {
+      const tasks = claimed.flatMap(message => {
+        const task = ReactLoopInbox.rpcId(message)
+        const selected = task && this.pendingSkills.get(task)
+        if (!task || !selected) return []
+        this.pendingSkills.delete(task)
+        return [{ task, selected }]
+      })
+      if (tasks.length && claimed.length !== 1) {
+        await Promise.all(tasks.map(task => this.closeSkills(task)))
+        throw new Error('智能体任务请单独发送')
+      }
+      const text = claimed.flatMap(m => m.content.map(p => p.type === 'text' ? p.text : '')).join('\n')
+      const project = /[\\/]\.gooci-plants[\\/][a-f0-9-]{36}$/.test(this.session.header.cwd ?? '')
+      this.currentSkills = { task: tasks[0]?.task ?? globalThis.crypto.randomUUID(), selected: tasks[0]?.selected ?? [], project,
+        frontend: /前端|网页|页面|界面|看板|组件|布局|样式|\b(html|css|react|vue|ui|frontend)\b/i.test(text) || (project && !/仅后端|只做后端|仅数据库/.test(text)) }
+    }
     const assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this, signal))
     signal.throwIfAborted()
     const sections = renderContextSections(assembly)
@@ -256,6 +275,10 @@ export class ReactLoopAgent implements Agent {
     )
     signal.throwIfAborted()
     if (decision.kind === 'reject') return decision
+    const skills = this.currentSkills
+    if (position.step === 1 && skills?.selected.length && !decision.messages.some(m => ReactLoopInbox.rpcId(m) === skills.task)) {
+      throw new Error('智能体任务与提交不匹配')
+    }
     return { ...decision, assembly }
   }
 
@@ -264,6 +287,31 @@ export class ReactLoopAgent implements Agent {
     const baseline = this.session.requestHeader()
     if (baseline === undefined) return false
     return !headerEquals(baseline, canonicalHeader({ ...baseline, tools: [...tools] }))
+  }
+
+  private readonly pendingSkills = new Map<string, string[]>()
+  private currentSkills?: { task: string; selected: string[]; frontend: boolean; project: boolean; defaults?: string[]; builtins?: string[] } | undefined
+  private async closeSkills(selection: object) {
+    const close = Reflect.get(globalThis, Symbol.for('gooci.task.close')) as undefined | ((session: string, selection: object) => Promise<void>)
+    if (close) await close(this.session.id, selection).catch(() => undefined)
+  }
+  private readonly discardSkills = (task: string) => {
+    const selected = this.pendingSkills.get(task)
+    if (!selected) return
+    this.pendingSkills.delete(task)
+    void this.closeSkills({ task, selected })
+  }
+  readonly bindTaskSkills = (id: string, ids: readonly string[]) => {
+    const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+    if (!Array.isArray(ids) || ids.length > 8 || ids.some(x => typeof x !== 'string' || !uuid.test(x))) throw new Error('智能体版本无效')
+    if (!ids.length) return () => {}
+    const selected = ids.map(x => x.toLowerCase())
+    if (!uuid.test(id) || this.pendingSkills.has(id) || this.currentSkills?.task === id || new Set(selected).size !== ids.length) {
+      throw new Error('智能体任务或版本无效')
+    }
+    this.inbox.onDiscardSkills = this.discardSkills
+    this.pendingSkills.set(id, selected)
+    return () => this.discardSkills(id)
   }
 
   /** Open one turn before claiming its first proposed step. */
@@ -303,8 +351,6 @@ export class ReactLoopAgent implements Agent {
         this.session.append('step/start', { turn, step })
         phase.step = step
         try {
-          // max-tokens is sticky: once any step hits the ceiling, later steps
-          // that complete normally must not downgrade the turn outcome.
           const stepEnd = await this.step(decision)
           // max-tokens stays sticky: a later completed step must not
           // downgrade the turn outcome.
@@ -335,6 +381,9 @@ export class ReactLoopAgent implements Agent {
       }
       this.throwError(error)
     } finally {
+      const completedSelection = this.currentSkills
+      this.currentSkills = undefined
+      if (completedSelection?.selected.length) await this.closeSkills(completedSelection)
       try {
         // oxlint-disable-next-line typescript/no-non-null-assertion -- every exit assigns a turn ending
         this.session.append('turn/end', { turn, reason: turnEnds! })
@@ -361,12 +410,23 @@ export class ReactLoopAgent implements Agent {
     let firstAttempt = true
     while (true) {
       const { config, preparedCall } = await this.prepareRequest(turn, step, signal)
+      const resolveSkills = Reflect.get(globalThis, Symbol.for('gooci.task.instructions')) as undefined | ((selection: object, cwd: string, signal: AbortSignal, session: string) => Promise<string>)
+      const selection = this.currentSkills
+      if (!resolveSkills && selection?.selected.length) throw new Error('当前环境不支持智能体')
+      const guidance = resolveSkills && selection
+        ? await resolveSkills(selection, this.session.header.cwd ?? '', signal, this.session.id) : ''
+      signal.throwIfAborted()
+      const tools = assembly.tools.filter(t => {
+        if (t.name === 'gooci_run_skill') return selection && Reflect.get(selection, 'canExecute') === true
+        if (t.name.startsWith('gooci_skill_')) return Boolean(resolveSkills && selection?.selected.length)
+        return true
+      })
       const startsRequestSeries = firstAttempt && decision.startsRequestSeries === true
       const commits = this.systemPrompt.project(renderedPrompt, {
         inHistory: preparedCall?.systemPromptUpdate === 'in-history',
         startsSeries: startsRequestSeries
           || this.requestSurfaceGeneration !== this.session.surface.contentGeneration
-          || this.toolsChanged(assembly.tools),
+          || this.toolsChanged(tools),
       })
       for (const { message, intent } of commits) {
         this.session.append('system/message', { turn, step, message }, intent)
@@ -377,7 +437,7 @@ export class ReactLoopAgent implements Agent {
         }
       }
       firstAttempt = false
-      const request = this.buildRequest(config, preparedCall, assembly.tools, startsRequestSeries, signal)
+      const request = this.buildRequest(config, preparedCall, tools, startsRequestSeries, signal, guidance)
       const live = new AssistantStreamAttempt(
         this.session.id,
         ++this.assistantAttemptCounter,
@@ -557,6 +617,7 @@ export class ReactLoopAgent implements Agent {
     tools: GenerateOptions['tools'] & object,
     startsRequestSeries: boolean,
     signal: AbortSignal,
+    guidance: string,
   ): GenerateOptions {
     const { session } = this
     const surfaceGeneration = session.surface.contentGeneration
@@ -601,7 +662,13 @@ export class ReactLoopAgent implements Agent {
 
     // canonicalHeader is shallow; append logs a detached snapshot, not these local values.
     deepFreeze(header)
-    const boundaryMessages = session.deriveMessages()
+    const boundaryMessages = [...session.deriveMessages()]
+    if (guidance) {
+      const index = boundaryMessages.findLastIndex(m => m.role === 'user' && m.source.kind === 'user')
+      const user = boundaryMessages[index]
+      if (!user) throw new Error('缺少智能体任务上下文，请重新发送')
+      boundaryMessages[index] = { ...user, content: [...user.content, { type: 'text', text: guidance }] }
+    }
     for (const message of boundaryMessages) {
       if (this.frozenMessages.has(message)) continue
       deepFreeze(message)

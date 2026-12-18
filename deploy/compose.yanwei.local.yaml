@@ -1,0 +1,37 @@
+name: yanwei-local-05b145ca67
+services:
+  yanwei-api:
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/yanwei.jar"]
+    volumes:
+      - type: bind
+        source: ../yanwei-platform/backend/target/yanwei-platform-0.1.0.jar
+        target: /app/yanwei.jar
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:20003:20003"
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: "20003"
+      PGSQL_YANWEI_HOST: gooci-local-05b145ca67-db
+      PGSQL_YANWEI_PORT: "5432"
+      PGSQL_YANWEI_DATABASE: yanwei_pg
+      PGSQL_YANWEI_USER: yanwei_rw
+      PGSQL_YANWEI_ENTER_ID: b9267995-16e0-47f6-abad-e8b8c7646ca6
+      SPRING_CONFIG_IMPORT: "configtree:/run/secrets/"
+    secrets:
+      - PGSQL_YANWEI_PASSWORD
+      - PGSQL_LAUNCH_SECRET
+    networks: [gooci]
+secrets:
+  PGSQL_YANWEI_PASSWORD:
+    file: ./yanwei-db.env.local
+  PGSQL_LAUNCH_SECRET:
+    file: ./yanwei-launch.env.local
+networks:
+  gooci:
+    external: true
+    name: gooci-local-05b145ca67

@@ -234,6 +234,7 @@ export class Session implements SessionFace {
     mode: 'queue' | 'steer',
     signal?: AbortSignal,
     requestId?: SessionRequestId,
+    skillRevisions?: readonly string[],
   ): Promise<RemoteResult<{ accepted: true }>> {
     this.promptError = null
     this.lastAgentError = null
@@ -251,6 +252,7 @@ export class Session implements SessionFace {
         sessionId: this.sessionId,
         mode,
         content,
+        ...(skillRevisions?.length ? { skillRevisions } : {}),
         clientTimeZone,
       }, signal)
     } else if (content.some(part => part.type === 'file')) {

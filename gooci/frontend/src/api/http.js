@@ -36,7 +36,15 @@ http.interceptors.response.use(
     }
     const body = response.data
     if (body && body.code !== 0) {
-      ElMessage.error(body.message || '请求失败')
+      // 旧版网关把 Spring 的状态写在业务错误中，统一交给入口页处理。
+      const url = response.config?.url || ''
+      const status = Number(body.code) === 503 || /^503\b/.test(body.message || '') ? 503 : 0
+      if (url === '/cloud-launch/issue' && status === 503) {
+        return Promise.reject(Object.assign(new Error('AI 服务部署不可用'), { status }))
+      }
+      const revoked = /^\/console\/tools\/AI_(?:HUB|ZHIGU)\/open$/.test(url)
+        && (Number(body.code) === 403 || /^403\b/.test(body.message || ''))
+      if (!revoked) ElMessage.error(body.message || '请求失败')
       return Promise.reject(new Error(body.message))
     }
     return body.data
@@ -51,6 +59,10 @@ http.interceptors.response.use(
       if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
         window.location.href = '/login'
       }
+    }
+    // 内置 AI 交接页按版本提示部署问题，不再同时报“网络异常”。
+    if (status === 503 && error.config?.url === '/cloud-launch/issue') {
+      return Promise.reject(error)
     }
     ElMessage.error(error.response?.data?.message || '网络异常')
     return Promise.reject(error)

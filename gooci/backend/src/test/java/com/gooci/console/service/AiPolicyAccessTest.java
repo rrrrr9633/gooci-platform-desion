@@ -39,15 +39,16 @@ public final class AiPolicyAccessTest {
     }
 
     private static void checkLaunch() {
-        visible(ADMIN, new ToolAccess.Effective("OFF", false, false, null), "ERP");
-        var legacy = new ToolAccess.Effective("LEGACY", false, false, null);
-        visible(MEMBER, legacy, "ERP");
-        visible(ADMIN, legacy, "AI_HUB", "ERP");
-        visible(MEMBER, new ToolAccess.Effective("BOTH", false, true, "CLASSIC"), "AI_HUB", "ERP");
-        visible(ADMIN, new ToolAccess.Effective("BOTH", true, false, "ZHIGU"), "AI_ZHIGU", "ERP");
-        visible(MEMBER, new ToolAccess.Effective("BOTH", true, true, "ZHIGU"), "AI_HUB", "AI_ZHIGU", "ERP");
-        visible(ADMIN, new ToolAccess.Effective("BOTH", false, false, null), "ERP");
-        var rights = new ToolAccess.Effective("CLASSIC", false, true, "CLASSIC");
+        var off = new ToolAccess.Effective("OFF", false, false);
+        visible(ADMIN, off, "ERP");
+        visible(MEMBER, off, "ERP");
+        visible(ADMIN, new ToolAccess.Effective("BOTH", false, false), "ERP");
+        visible(MEMBER, new ToolAccess.Effective("BOTH", false, true), "AI_HUB", "ERP");
+        visible(ADMIN, new ToolAccess.Effective("BOTH", true, false), "AI_ZHIGU", "ERP");
+        visible(MEMBER, new ToolAccess.Effective("BOTH", true, true), "AI_HUB", "AI_ZHIGU", "ERP");
+        visible(MEMBER, new ToolAccess.Effective("ZHIGU", true, false), "AI_ZHIGU", "ERP");
+        var rights = new ToolAccess.Effective("CLASSIC", false, true);
+        visible(MEMBER, rights, "AI_HUB", "ERP");
         var offline = ToolAccess.applyPolicy(List.of(tool("AI_HUB", false, true)), rights);
         if (offline.stream().anyMatch(t -> t.usable(ADMIN))) throw new AssertionError("Offline app allowed");
     }
@@ -62,7 +63,7 @@ public final class AiPolicyAccessTest {
         rejected(BusinessException.class, () -> controller.read("e"));
         rejected(BusinessException.class, () -> controller.options("e"));
         rejected(BusinessException.class, () -> controller.effective("e", "user"));
-        rejected(BusinessException.class, () -> controller.save("e", new Policy("OFF", null, List.of())));
+        rejected(BusinessException.class, () -> controller.save("e", new Policy("OFF", List.of())));
     }
 
     private static void checkValidation() {
@@ -86,11 +87,12 @@ public final class AiPolicyAccessTest {
                 });
         var controller = new OpsAiController(ops, db, null);
         var all = new Rule("ALL", "", false, "CLASSIC");
-        var invalid = List.of(new Policy("OFF", null, List.of(all)),
-                new Policy("CLASSIC", "ZHIGU", List.of()), new Policy("ZHIGU", "ZHIGU", List.of(all)),
-                new Policy("CLASSIC", "CLASSIC", List.of(all, all)),
-                new Policy("BOTH", "CLASSIC", List.of(new Rule("USER", "u", true, "CLASSIC"))),
-                new Policy("BOTH", "CLASSIC", List.of(new Rule("DEPT", "", false, "BOTH"))));
+        var invalid = List.of(new Policy("OFF", List.of(all)),
+                new Policy("LEGACY", List.of()), new Policy("ZHIGU", List.of(all)),
+                new Policy("CLASSIC", List.of(all, all)),
+                new Policy("BOTH", List.of(new Rule("ALL", "", false, "BOTH"))),
+                new Policy("BOTH", List.of(new Rule("USER", "u", true, "CLASSIC"))),
+                new Policy("BOTH", List.of(new Rule("DEPT", "", false, "ZHIGU"))));
         for (var policy : invalid) rejected(BusinessException.class, () -> controller.save("e", policy));
         if (db.locks != invalid.size()) throw new AssertionError("Did not reach policy validation");
     }

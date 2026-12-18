@@ -237,11 +237,25 @@ export class ReactLoopInbox implements InboxContract {
     const removed = inbox.slice(actualStart, actualStart + actualDeleteCount)
     const event = this.session.append('agent/inbox/spliced', splice)
     if (discardRemoved) {
-      for (const message of removed) this.dispatch.emit('agent/inbox/discarded', { message })
+      for (const message of removed) {
+        const task = ReactLoopInbox.rpcId(message)
+        if (task && !inserted.some(m => ReactLoopInbox.rpcId(m) === task)) {
+          this.onDiscardSkills?.(task)
+        }
+        this.dispatch.emit('agent/inbox/discarded', { message })
+      }
     }
     for (const message of event.data.inserted) {
       this.dispatch.emit('agent/inbox/inserted', { message })
     }
     return removed
   }
+
+  // rpcId is supplied by the session controller, not by the base user source type.
+  static rpcId({ source }: UserMessage): string | undefined {
+    return source.kind === 'user' && 'rpcId' in source && typeof source.rpcId === 'string' ? source.rpcId : undefined
+  }
+
+  /** Drop prepared files only after the queue removal is durable, never on a claim. */
+  onDiscardSkills?: (task: string) => void
 }

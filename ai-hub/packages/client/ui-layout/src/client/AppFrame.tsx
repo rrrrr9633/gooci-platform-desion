@@ -208,11 +208,18 @@ export function AppFrame({
 }: AppFrameProps & { requestSessions?: RequestSessions }) {
   const [page, setPage] = useState(readBusinessPage)
   const permittedModules = visibleBusinessModules(managedAccess ? allowedModuleIds ?? [] : allowedModuleIds)
-  const modules: readonly BusinessModule[] = managedAccess && allowedModuleIds !== undefined
-    ? [...permittedModules, PLANT_MANAGEMENT] : permittedModules
+  const canDevelop = managedAccess === true && allowedModuleIds?.includes('AI_HUB') === true
+    && allowedModuleIds.includes(PLANT_MANAGEMENT.id)
+  const modules: readonly BusinessModule[] = canDevelop ? [...permittedModules, PLANT_MANAGEMENT]
+    : managedAccess ? [] : permittedModules
   const activeModule = modules.includes(page.module) ? page.module : undefined
   const [businessExpanded, setBusinessExpanded] = useState(true)
   const [mainExpanded, setMainExpanded] = useState(true)
+  useEffect(() => {
+    if (!activeModule) setMainExpanded(true)
+    // Reconcile project names even if the employee remains logged in after OPS changes a grant.
+    window.dispatchEvent(new Event('gooci:plants-changed'))
+  }, [canDevelop, activeModule])
   useEffect(() => {
     const restore = () => { setPage(readBusinessPage()) }
     window.addEventListener('popstate', restore)

@@ -1,9 +1,0 @@
-{
-  "name": "@gooci/dsh-integration-plugin",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "exports": { ".": "./src/index.mjs", "./service": "./src/service.mjs" },
-  "dependencies": { "@gooci/dsh-auth-plugin": "workspace:*", "@gooci/dsh-storage": "workspace:*" },
-  "files": ["src"]
-}

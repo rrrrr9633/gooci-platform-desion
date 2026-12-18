@@ -36,13 +36,14 @@ import {
 } from '../input/editor/view-binding.ts'
 import { resolveSubmitMode } from '../input/submission-policy.ts'
 import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
+import { SkillPanel } from './SkillPanel.tsx'
 import { ContextMeter } from './ContextMeter.tsx'
 import css from './InputBar.module.css'
 
 export type InputBarProps = ComposerBarProps
 
 export const InputBar = memo(function InputBar({
-  useSession, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
+  skillWorkspace, useSession, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
   retryFileUpload,
   toggleCommandMenu, stop, t,
   renderSlot, useBusyEnter, useFileUploads, useNotices, useLexicon, useMenuLauncher,
@@ -333,6 +334,10 @@ export const InputBar = memo(function InputBar({
 
   return (
     <div className={clsx(css.root, variant === 'hero' && css.hero)}>
+      {sessionId && subagent === null && !removed && typeof document !== 'undefined'
+        && document.querySelector('meta[name="gooci-managed-models"]') && (
+          <SkillPanel key={sessionId} session={sessionId} locked={disabled || machineBusy} workspace={skillWorkspace} running={running} />
+        )}
       {toast !== null && (
         <Toast
           key={toast.seq}

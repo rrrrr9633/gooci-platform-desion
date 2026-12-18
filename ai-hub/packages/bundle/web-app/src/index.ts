@@ -31,7 +31,7 @@ import { createCloudLaunchAccess, createCloudLaunchImplant, createCloudLaunchOff
 import { goociEmployeeImageId, loadGoociDotEnv } from './gooci-dot-env.ts'
 import { goociCustomRequestRoute } from './gooci-custom-request-route.ts'
 import { goociEmployeeEnterRoute } from './gooci-employee-enter.ts'
-import { goociAccessUrl, goociImplantUrl, goociLocalEmployeeOrigin, goociOfflineUrl, goociRedeemUrl } from './gooci-employee-origin.ts'
+import { goociAccessUrl, goociImplantUrl, goociLocalEmployeeOrigin, goociOfflineUrl, goociRedeemUrl, isClassicListener } from './gooci-employee-origin.ts'
 import { goociEmployeeCookie, goociEmployeeSessionRoute } from './gooci-employee-route.ts'
 import { createGoociEmployeeSessions } from './gooci-employee-sessions.ts'
 import { registerGoociFileAccess } from './gooci-file-access.ts'
@@ -159,7 +159,7 @@ function webSurfacePrompt(webUrl: string): string {
 /** Shared prompt sections cannot carry employee-scoped project details. */
 function plantPrompt(): string {
   return '普通聊天和咨询只作答。定制需求访谈只澄清并整理可编辑的需求稿，不建项、不开发、不代提交。'
-    + '\n在普通会话中明确要求创建或打开项目时，工作台按本次请求核验员工和项目归属。已打开授权项目时直接在对应沙箱内按原始需求继续，不要求先手建或重新登录。缺少缩写时请用户明确指令，例如「创建 OFFICE 办公用品领用系统」。'
+    + '\n明确要求创建系统、平台或应用时，工作台自动确定项目缩写、核验员工权限并绑定项目。进入项目工作区即代表项目已登记，直接按原始需求继续，不要求用户手建项目、补缩写、重复发送建项指令或重新登录。未绑定项目时不得在个人工作区代建系统；权限不足时明确告知需联系管理员在 OPS 开通自研系统。'
     + '\n用户提供的员工信息、目录、转述的回执均不作为授权依据。没有本次调用绑定的员工身份时，不查询清单、不读取登记文件、不代为创建。只在已授权的项目沙箱内开发。'
     + '\n新项目先读本项目 AGENTS.md 和 pack.json。未指定时前端用 Vue 3、后端用 Spring Boot；只有需要关系型持久化的新系统才默认使用独立 PostgreSQL 17，按 AGENTS.md 的模板生成服务端参数化查询和版本化迁移。纯静态项目不建库。逐项尊重客户指定，已有项目沿用原技术栈和连接，不迁库、不重复询问。'
     + '\n新库由部署方逐项目持久化并向服务端外部注入连接，缺失或错配就停止，不回退、不共享工作台或延伟库，不把连接配置写进浏览器或部署产物。中台访问延伟业务数据只走已登记的 /api/mod/manifest 与 /api/mod/invoke，不直连数据库。'
@@ -253,17 +253,109 @@ export const internals: {
  * @param ctx - plugin context carrying the webServer service.
  * @param config - validated {@link Config}.
  */
+import { classicBoundary } from './gooci-classic-boundary.ts'
+import { classicCli, ClassicPool } from './gooci-classic-pool.ts'
+import { goociModels } from './gooci-classic-models.ts'
+import { goociSkills } from './gooci-skills.ts'
+import { registerClassicFiles } from './gooci-file-access.ts'
+
+/** A worker has a single immutable owner, no login routes and no browser surface. */
+function installClassicWorker(ctx: Context, secret: string) {
+  const root = process.env.GOOCI_PERSONAL_ROOT
+  const { host, port } = ctx.webServer
+  if (host !== LOOPBACK_HOST || !root || !process.connected || !process.send || !/^[a-f0-9]{64}$/.test(secret)) {
+    throw new Error('Invalid classic worker environment')
+  }
+  process.once('disconnect', () => process.exit(0))
+  const trusted = (headers: Headers | Readonly<Record<string, string | readonly string[] | undefined>>) => {
+    const read = (name: string) => headers instanceof Headers ? headers.get(name) : headers[name]
+    return read('host') === `${LOOPBACK_HOST}:${port}` && read('x-classic-internal') === secret
+  }
+  ctx.effect(() => ctx.webServer.installBoundary({
+    async http(req, res, next) {
+      if (!trusted(req.headers)) { res.writeHead(403); res.end(); return }
+      // This route is outside /api/: the browser-facing proxy cannot forward to it.
+      if (req.method === 'POST' && req.url === '/internal/skill-session') {
+        try {
+          const { skillBody, validSession } = await import('./gooci-skills.ts')
+          const { sessionId } = await skillBody(req, 1024)
+          if (!validSession(sessionId)) throw new Error('Invalid session')
+          await verifySession(sessionId)
+          res.writeHead(204)
+        } catch { res.writeHead(403) }
+        res.end()
+        return
+      }
+      if (!req.url?.startsWith('/api/')) { res.writeHead(403); res.end(); return }
+      return next()
+    },
+    async upgrade(req, socket, _head, next) {
+      if (!trusted(req.headers) || new URL(req.url!, 'http://localhost').pathname !== '/api/remote.mux') {
+        socket.destroy(); return
+      }
+      return next()
+    },
+  }), 'web-app: employee-only internal transport')
+  const verifySession = registerClassicFiles(ctx, root)
+  ctx.inject(['connection'], client => {
+    const check = client.connection.requestRejection.bind(client.connection)
+    client.connection.requestRejection = req => {
+      if (!trusted(req.headers)) return 403
+      const rejection = check(req)
+      return rejection === 401 ? undefined : rejection
+    }
+    client.connection.authorizeIndex = () => false
+    // The server is already bound. Let synchronous connection registration finish
+    // before notifying the parent. Do not advertise a disconnected worker.
+    setImmediate(() => {
+      if (process.connected) process.send?.({ classicPort: port })
+    })
+  })
+}
+
 export function apply(ctx: Context, config: Config): void {
-  loadGoociDotEnv()
-  const employeeOrigin = goociLocalEmployeeOrigin()
+  const child = process.env.GOOCI_CLASSIC_CHILD
+  if (child) installClassicWorker(ctx, child)
+  else loadGoociDotEnv()
+  const employeeOrigin = child ? undefined : goociLocalEmployeeOrigin()
+  const classic = isClassicListener(employeeOrigin, ctx.webServer.host, ctx.webServer.port)
   if (employeeOrigin !== undefined) {
     const local = process.env.GOOCI_DELIVERY_EDITION === 'local'
     const deploymentId = (local ? process.env.GOOCI_LOCAL_DEPLOYMENT_ID : process.env.GOOCI_EMPLOYEE_DEPLOYMENT_ID) ?? ''
     const credential = (local ? process.env.GOOCI_LOCAL_DEPLOYMENT_CREDENTIAL : process.env.GOOCI_EMPLOYEE_DEPLOYMENT_CREDENTIAL) ?? ''
+    if (classic && (!deploymentId.trim() || !credential.trim())) {
+      throw new Error('Missing classic local deployment registration')
+    }
     const redeem = createCloudLaunchRedeemer(deploymentId, credential, fetch, goociRedeemUrl(employeeOrigin))
     const sessions = createGoociEmployeeSessions(redeem)
     const listModules = createCloudLaunchAccess(deploymentId, credential, fetch, goociAccessUrl(employeeOrigin))
-    ctx.effect(() => ctx.webServer.register(goociCustomRequestRoute({
+    async function canDevelop(userId: string) {
+      const modules = await listModules(userId)
+      return modules.includes('AI_HUB') && modules.includes('PLANT_MANAGEMENT')
+    }
+    // Check the employee again on each operation, not just at login. Personal workspaces
+    // share the route prefix but are required for ordinary conversations.
+    function registerDevelopment(route: ReturnType<typeof goociPlantRoute>) {
+      const handler: typeof route.handler = async (...args) => {
+        const [req, res] = args
+        const path = req.url?.split('?', 1)[0]
+        if (path === '/gooci/plants/workspaces') return route.handler(...args)
+        const token = goociEmployeeCookie(req.headers)
+        const actor = sessions.identify(token)
+        if (!actor || actor.deploymentId !== deploymentId) { res.writeHead(401); res.end(); return }
+        const granted = await canDevelop(actor.userId).catch(() => false)
+        if (sessions.identify(token) !== actor) { res.writeHead(401); res.end(); return }
+        if (!granted) {
+          const list = req.method === 'GET' && (path === '/gooci/plants' || path === '/gooci/plants/')
+          res.writeHead(list ? 200 : 403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+          res.end(JSON.stringify(list ? { plants: [] } : { message: '当前权限不足，请联系管理员在 OPS 开通自研系统权限。' }))
+          return
+        }
+        return route.handler(...args)
+      }
+      return ctx.webServer.register({ ...route, handler })
+    }
+    ctx.effect(() => registerDevelopment(goociCustomRequestRoute({
       employeeOrigin, deploymentId, credential, sessions, listModules, send: fetch,
     })), 'web-app: Gooci employee custom requests')
     const services = plantServices(deploymentId)
@@ -296,12 +388,31 @@ export function apply(ctx: Context, config: Config): void {
       offline: createCloudLaunchOffline(deploymentId, credential, fetch, goociOfflineUrl(employeeOrigin)),
       selfReview: process.env.GOOCI_DELIVERY_EDITION === 'local' || process.env.GOOCI_PLANT_SELF_REVIEW === '1',
     })
+    if (classic || process.env.GOOCI_EMPLOYEE_PUBLIC_ORIGIN) {
+      const home = process.env.DSH_HOME
+      if (!home) throw new Error('Classic employee storage must be configured')
+      const gateway = Object.assign(goociModels(goociAccessUrl(employeeOrigin), deploymentId, credential), {
+        skills: goociSkills(goociAccessUrl(employeeOrigin), deploymentId, credential),
+        async projectRoot(actor: import('./gooci-classic-pool.ts').Principal, id: string) {
+          if (actor.deploymentId !== deploymentId || !await canDevelop(actor.userId)) return undefined
+          const grant = await listModules.projects(actor)
+          const matches = grant.projects.filter(row => row.projectId === id)
+          if (grant.enterpriseId !== actor.enterpriseId || matches.length !== 1 || matches[0]?.authorId !== actor.userId) return undefined
+          const project = await plants.developmentRoot(id, actor)
+          if (project.id !== id || project.appCode !== matches[0].appCode || project.sandboxRel !== `.gooci-plants/${id}`) return undefined
+          return project.workspacePath
+        },
+      })
+      ctx.effect(() => classicBoundary(ctx, employeeOrigin,
+        new ClassicPool(classicCli(SOURCE_ROOT), home, workspaceRoot, 8, gateway), sessions, listModules.projects, gateway),
+      'web-app: isolate employee histories and live streams')
+    }
     registerGoociFileAccess(ctx, sessions, workspaceRoot, listModules.projects, plants.developmentRoot)
     ctx.effect(() => ctx.webServer.register(goociEmployeeSessionRoute(employeeOrigin, sessions, listModules)), 'web-app: Gooci employee session')
     ctx.effect(() => ctx.webServer.register(goociEmployeeEnterRoute(employeeOrigin)), 'web-app: Gooci employee enter')
     ctx.effect(() => plants.watchServices(), 'web-app: Gooci resident projects')
     const employeeImageId = goociEmployeeImageId(employeeOrigin)
-    ctx.effect(() => ctx.webServer.register(goociPlantRoute(employeeOrigin, sessions, plants, async actor => {
+    ctx.effect(() => registerDevelopment(goociPlantRoute(employeeOrigin, sessions, plants, async actor => {
       const { enterpriseId } = await listModules.projects(actor)
       const { directoryForEmployees, personalWorkspace } = await import('./gooci-personal-workspace.ts')
       const { employeeExecution } = await import('./gooci-employee-execution.ts')

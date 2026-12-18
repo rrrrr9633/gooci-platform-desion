@@ -45,51 +45,25 @@ public class CloudModuleAccess {
     List<String> accountModules(String userId, String deploymentId) {
         // 签发、兑换和权限复查都按部署所属企业重新计算。无有效成员或未开通不能退回旧授权。
         var policies = jdbc.query("""
-                SELECT p.service,p.zhigu,p.classic,p.default_version
+                SELECT p.service,p.zhigu,p.classic
                 FROM gooci_console.tm_sys_user u
                 JOIN gooci_console.tm_enter e ON e.id=u.ts_enter_id AND e.hold_flag='0' AND e.is_delete='0'
                 JOIN gooci_console.tm_cloud_deployment d ON d.ts_enter_id=e.id
                 CROSS JOIN LATERAL gooci_console.ai_effective(e.id,u.id) p
                 WHERE u.id=? AND u.is_delete='0' AND d.deployment_id=?
                 """, (rs,n) -> new ToolAccess.Effective(rs.getString(1),rs.getBoolean(2),
-                        rs.getBoolean(3),rs.getString(4)), userId,deploymentId);
-        if (policies.size()!=1) return List.of();
-        var rights = policies.getFirst();
-        if (!"LEGACY".equals(rights.service())) {
-            if (!rights.zhigu() && !rights.classic()) return List.of();
-            var online = jdbc.queryForList("""
-                    SELECT DISTINCT o.app_code FROM gooci_console.tm_cloud_deployment d
-                    JOIN gooci_console.tm_app_open o ON o.ts_enter_id=d.ts_enter_id
-                    JOIN gooci_console.tm_sys_user u ON u.ts_enter_id=d.ts_enter_id
-                    WHERE d.deployment_id=? AND u.id=? AND u.is_delete='0'
-                      AND o.is_delete='0' AND o.hide_flag='0' ORDER BY o.app_code
-                    """,String.class,deploymentId,userId);
-            return online.stream().filter(code -> ToolAccess.ZHIGU_APP.equals(code)
-                            ? rights.zhigu() : rights.classic() && AiFamily.member(code))
-                    .filter(code -> !registry.local() || localModules.isEmpty() || localModules.contains(code))
-                    .toList();
-        }
-        List<String> granted = aiCodes(jdbc.queryForList(JoinColumns.sql(jdbc, """
-                SELECT DISTINCT o.APP_CODE FROM TM_SYS_USER u
-                JOIN TM_ENTER e ON {e.ID} = u.TS_ENTER_ID AND e.IS_DELETE = '0'
-                JOIN TM_CLOUD_DEPLOYMENT d ON d.TS_ENTER_ID = {e.ID}
-                JOIN TM_APP_OPEN o ON o.TS_ENTER_ID = {e.ID} AND o.IS_DELETE = '0' AND o.HIDE_FLAG = '0'
-                JOIN TR_USER_APP_GRANT g ON g.TS_ENTER_ID = {e.ID} AND g.TM_SYS_USER_ID = {u.ID}
-                    AND g.APP_CODE = {o.APP_CODE} AND g.IS_DELETE = '0'
-                WHERE u.ID = ? AND u.IS_DELETE = '0' AND d.DEPLOYMENT_ID = ?
-                ORDER BY o.APP_CODE
-                """), String.class, userId, deploymentId));
-        if (!granted.contains(AiFamily.HUB)) {
-            return granted;
-        }
-        return aiCodes(jdbc.queryForList(JoinColumns.sql(jdbc, """
-                SELECT DISTINCT o.APP_CODE FROM TM_SYS_USER u
-                JOIN TM_ENTER e ON {e.ID} = u.TS_ENTER_ID AND e.IS_DELETE = '0'
-                JOIN TM_CLOUD_DEPLOYMENT d ON d.TS_ENTER_ID = {e.ID}
-                JOIN TM_APP_OPEN o ON o.TS_ENTER_ID = {e.ID} AND o.IS_DELETE = '0' AND o.HIDE_FLAG = '0'
-                WHERE u.ID = ? AND u.IS_DELETE = '0' AND d.DEPLOYMENT_ID = ?
-                ORDER BY o.APP_CODE
-                """), String.class, userId, deploymentId));
+                        rs.getBoolean(3)), userId,deploymentId);
+        // 此登记只对应经典 AI；智谷通过自己的租户与成员映射进行交接。
+        if (policies.size()!=1 || !policies.getFirst().classic()) return List.of();
+        var online = jdbc.queryForList("""
+                SELECT DISTINCT o.app_code FROM gooci_console.tm_cloud_deployment d
+                JOIN gooci_console.tm_app_open o ON o.ts_enter_id=d.ts_enter_id
+                JOIN gooci_console.tm_sys_user u ON u.ts_enter_id=d.ts_enter_id
+                WHERE d.deployment_id=? AND u.id=? AND u.is_delete='0'
+                  AND o.is_delete='0' AND o.hide_flag='0' ORDER BY o.app_code
+                """,String.class,deploymentId,userId);
+        if (!online.contains(AiFamily.HUB)) return List.of();
+        return aiCodes(online.stream().filter(code -> !ToolAccess.ZHIGU_APP.equals(code)).toList());
     }
 
     private List<String> aiCodes(List<String> codes) {

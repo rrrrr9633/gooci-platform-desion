@@ -1,8 +1,18 @@
+-- 隔离测试复用下方建表语句，但不得建库或切换连接。
+\if :{?gooci_ai_isolated_test}
+\set ON_ERROR_STOP on
+DO $$ BEGIN
+    IF current_database() <> 'gooci_ai_isolated' OR to_regnamespace('gooci_console') IS NOT NULL THEN
+        RAISE EXCEPTION '隔离测试只能在空白的 gooci_ai_isolated 库中初始化';
+    END IF;
+END $$;
+\else
 CREATE ROLE console_rw LOGIN;
 CREATE DATABASE console_pg TEMPLATE template0;
 REVOKE ALL ON DATABASE console_pg FROM PUBLIC;
 GRANT CONNECT ON DATABASE console_pg TO console_rw;
 \connect console_pg
+\endif
 BEGIN;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 CREATE SCHEMA gooci_console;
@@ -145,6 +155,34 @@ CREATE TABLE gooci_console.tm_sys_menu (
     CONSTRAINT tm_sys_menu_i01 UNIQUE (menu_code)
 );
 CREATE INDEX tm_sys_menu_i02 ON gooci_console.tm_sys_menu (parent_id, sort_no);
+
+-- 部署从标准输入执行；菜单数据与 repair_console_menu.sql 保持一致，不涉及应用授权。
+INSERT INTO gooci_console.tm_sys_menu
+    (id, parent_id, menu_code, menu_name, route_path, icon_code, sort_no)
+VALUES
+    ('menu-workbench', NULL, 'WORKBENCH', '工作台', NULL, 'monitor', 10),
+    ('menu-org', NULL, 'ORG', '组织', NULL, 'office', 20),
+    ('menu-resource', NULL, 'RESOURCE', '资源', NULL, 'collection', 30),
+    ('menu-perm', NULL, 'PERM', '权限', NULL, 'lock', 40),
+    ('menu-biz', NULL, 'BIZ', '业务中心', NULL, 'grid', 50),
+    ('menu-home', 'menu-workbench', 'HOME', '工作台', '/workbench/home', NULL, 10),
+    ('menu-profile', 'menu-workbench', 'PROFILE', '个人信息', '/workbench/profile', NULL, 20),
+    ('menu-org-enterprise', 'menu-org', 'ORG_ENTERPRISE', '企业信息', '/workbench/org/enterprise', NULL, 10),
+    ('menu-org-structure', 'menu-org', 'ORG_STRUCTURE', '企业组织管理', '/workbench/org/structure', NULL, 20),
+    ('menu-org-cert', 'menu-org', 'ORG_CERT', '实名认证', '/workbench/org/cert', NULL, 30),
+    ('menu-org-cert-biz', 'menu-org', 'ORG_CERT_BIZ', '工商登记变更', '/workbench/org/cert/biz', NULL, 40),
+    ('menu-org-cert-bank', 'menu-org', 'ORG_CERT_BANK', '变更银行账户', '/workbench/org/cert/bank', NULL, 50),
+    ('menu-org-dept', 'menu-org', 'ORG_DEPT', '企业部门管理', '/workbench/org/dept', NULL, 60),
+    ('menu-resource-staff', 'menu-resource', 'RESOURCE_STAFF', '员工管理', '/workbench/resource/staff', NULL, 10),
+    ('menu-resource-device', 'menu-resource', 'RESOURCE_DEVICE', '设备管理', '/workbench/resource/device', NULL, 20),
+    ('menu-perm-app-func', 'menu-perm', 'PERM_APP_FUNC', 'APP功能角色', '/workbench/perm/app-func', NULL, 10),
+    ('menu-perm-app-data', 'menu-perm', 'PERM_APP_DATA', 'APP数据角色', '/workbench/perm/app-data', NULL, 20),
+    ('menu-perm-app-auth', 'menu-perm', 'PERM_APP_AUTH', 'APP账号授权', '/workbench/perm/app-auth', NULL, 30),
+    ('menu-biz-app', 'menu-biz', 'BIZ_APP', '工业APP', '/workbench/biz/app', NULL, 10),
+    ('menu-biz-todo', 'menu-biz', 'BIZ_TODO', '待办任务', '/workbench/biz/todo', NULL, 20),
+    ('menu-biz-inbox', 'menu-biz', 'BIZ_INBOX', '站内信', '/workbench/biz/inbox', NULL, 30),
+    ('menu-biz-custom-request', 'menu-biz', 'BIZ_CUSTOM_REQUEST', '公司自研系统管理', '/workbench/biz/custom-request', NULL, 40);
+
 CREATE TABLE gooci_console.ts_sys_parameter (
     id character varying(36) NOT NULL,
     param_code character varying(50) NOT NULL,
@@ -569,5 +607,9 @@ CREATE TABLE gooci_console.ts_ops_audit (
 GRANT USAGE ON SCHEMA gooci_console TO console_rw;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA gooci_console TO console_rw;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA gooci_console TO console_rw;
+\if :{?gooci_ai_isolated_test}
+\unset gooci_ai_isolated_test
+\else
 ALTER ROLE console_rw IN DATABASE console_pg SET search_path=gooci_console;
+\endif
 COMMIT;

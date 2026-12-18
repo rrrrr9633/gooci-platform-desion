@@ -44,6 +44,13 @@ public class PlantCatalog {
         }
         String enterprise = launches.publicationEnterprise(deployment, credential, user);
         administrator(user, enterprise);
+        if (!launches.canDevelop(deployment, user)) {
+            // Personal chat uses this lookup to establish the tenant, even without development rights.
+            if ("list".equals(action)) {
+                return new Registry(deployment, user, enterprise, action, java.util.List.of());
+            }
+            throw new CloudLaunchService.PublicationDenied(CloudLaunchService.Denial.ACCESS);
+        }
         if ("create".equals(action)) {
             String id = UUID.randomUUID().toString();
             jdbc.update("""

@@ -1,2 +1,0 @@
-import type { QueryDefinition, McpSourceConfig } from './index.d.ts';
-export function compileQuery(query: QueryDefinition, config: Pick<McpSourceConfig, 'dialect'> & Partial<Pick<McpSourceConfig, 'catalogScope' | 'tableAllowlist'>>, values?: Record<string, unknown>, options?: { maxRows?: number; offset?: number; metadata?: boolean }): { sql: string; tables: string[]; parameters: Record<string, string | number | boolean | null> };

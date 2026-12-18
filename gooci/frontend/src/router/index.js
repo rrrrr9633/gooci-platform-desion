@@ -67,6 +67,7 @@ const router = createRouter({
         { path: '', redirect: '/ops/home' },
         { path: 'home', name: 'opsHome', component: () => import('../views/ops/OpsHomePage.vue'), meta: { ops: true } },
         { path: 'tenants', name: 'opsTenants', component: () => import('../views/ops/OpsHomePage.vue'), meta: { ops: true } },
+        { path: 'agents', name: 'opsAgents', component: () => import('../views/ops/OpsAgentsPage.vue'), meta: { ops: true } },
         { path: 'other', redirect: '/ops/apps' },
         { path: 'versions', name: 'opsVersions', component: () => import('../views/ops/OpsVersionsPage.vue'), meta: { ops: true } },
         { path: 'requests', name: 'opsRequests', component: () => import('../views/ops/OpsRequestsPage.vue'), meta: { ops: true } },

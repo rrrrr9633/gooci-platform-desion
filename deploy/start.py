@@ -49,19 +49,30 @@ def database():
     else:
         raise RuntimeError('PostgreSQL not ready')
     pw=secrets.token_hex(32)
-    for db,ns,total in [('console_pg','gooci_console',28),('yanwei_pg','yanwei',29)]:
+    # 数据库脚本经 stdin 送入 psql，不能依赖宿主机上的相对路径或 \ir。
+    database = ROOT.parent / 'database'
+    seeds = {
+        'console_pg': ('gooci_console', 32, {'tm_sys_menu': 22, 'tm_app_catalog': 2}),
+        'yanwei_pg': ('yanwei', 29, {'tm_nav_group': 5, 'tm_nav_item': 16, 'td_pf_role': 6}),
+    }
+    for db, (ns, total, expected) in seeds.items():
         cmd=['exec','-i','-u','postgres',cid,'psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1']
-        ddl=(ROOT.parent/'database'/f'{db}.sql').read_text()
+        ddl=(database / f'{db}.sql').read_text()
+        if db == 'console_pg':
+            for part in ('catalog', 'access', 'openings', 'origins', 'grants'):
+                ddl += '\n' + (database / f'console_ai_{part}.sql').read_text()
         docker(*cmd,'-d','postgres',sql=ddl)
         if db=='console_pg':
             docker(*cmd,'-d',db,sql=f"ALTER ROLE console_rw PASSWORD '{pw}';")
-        result=docker(*cmd,'-d',db,sql=f'''SELECT count(*) FROM pg_tables WHERE schemaname='{ns}';
-SELECT string_agg(format('SELECT count(*) AS n FROM %I.%I',schemaname,tablename),' UNION ALL ') AS stmt FROM pg_tables WHERE schemaname='{ns}' \\gset
-SELECT sum(n) FROM (:stmt) t;
+        # 逐表检查内置数据，同时确保没有预置企业、账号、授权或业务记录。
+        result=docker(*cmd,'-d',db,sql=f'''SELECT format('SELECT %L, count(*) FROM %I.%I',tablename,schemaname,tablename)
+FROM pg_tables WHERE schemaname='{ns}' ORDER BY tablename \\gexec
 ''')
-        if result.split()!=[str(total),'0']:
-            raise RuntimeError(f'{db}: {result}')
-        print(db,total,'tables, 0 rows',flush=True)
+        counts = {name: int(n) for name, n in (line.split('|') for line in result.splitlines() if line)}
+        populated = {name: n for name, n in counts.items() if n}
+        if len(counts) != total or populated != expected:
+            raise RuntimeError(f'{db}: {len(counts)} tables, seed counts: {populated}')
+        print(db,total,'tables,',sum(counts.values()),'seed rows',flush=True)
     return cid,pw
 
 def backend():

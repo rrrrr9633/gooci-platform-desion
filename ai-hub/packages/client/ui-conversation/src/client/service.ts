@@ -7,6 +7,8 @@
  * through one property read; assignment through the tracker proxy and `#`
  * private fields bypass that rebinding.
  */
+import { takeSkills } from './input/skill-selection.ts'
+import { finishSkillFiles, prepareSkillFiles } from './input/skill-exchange.ts'
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -218,23 +220,58 @@ export class ConversationController extends Service implements IConversation {
     const cwd = sessions?.list?.getSnapshot().byId[source.sessionId]?.cwd
     const active = cwd?.replaceAll('\\', '/').match(/\/.gooci-plants\/([a-f0-9-]{36})$/u)?.[1]
     const value = text.trim().normalize('NFKC')
-    const verb = value.match(/^(?:请|麻烦|帮我|给我|直接|现在|我要|我想|我需要|为我|我们|公司|需要|想要|希望|你|在中台|[,\s]|我(?=开发(?:一个|个|一套|套)))*(创建|新建|搭建|开发|制作|做|打开|进入|继续开发)/u)?.[1]
-    const consultation = /[?？]|[吗么呢][。!\s]*$|如何|怎么|能否|是否|可否|可不可以|需要什么|哪些|有什么|咨询|建议|方案|教程|示例|举例|假如|假设|暂不|不要建|不要创|别建|不建|先不|只[是做需]|整理需求|需求整理|定制需求|需求池|需求文档|评估|报价|大概|多少钱|多久/u.test(value)
-    const goal = verb && !consultation && /系统|项目|应用/u.test(value) ? value : ''
-    const named = goal.match(/(?:缩写|代号|编码|简称|项目名|代码)\s*(?:为|是|:)?\s*([A-Za-z][A-Za-z0-9_]{0,31})(?![A-Za-z0-9_])/u)?.[1]
-    const codes = goal.match(/(?<![A-Za-z0-9_])(?:EXT_)?[A-Z][A-Z0-9_]{0,31}(?![A-Za-z0-9_])/gu)
-    const office = /办公用品.{0,12}领用/u.test(goal) || /\bOFFICE\b/iu.test(goal)
-    const code = (named ?? (codes?.length === 1 ? codes[0] : office ? 'OFFICE' : undefined))?.toUpperCase().replace(/^EXT_/, '')
+    const verb = value.match(/^(?:请你?|麻烦|帮我(?:们)?|给我(?:们)?|直接|现在|我要|我想要?|我需要|为我(?:们)?|我们|公司|需要|想要?|希望|你|在中台|[,\s]|我(?=开发(?:一个|个|一套|套)))*(创建|新建|搭建|开发|制作|构建|做|打开|进入|继续开发)/u)?.[1]
+    // Classify the action, not the feature list: "开发 MES 平台，需要报表和报价管理" is a request.
+    const subject = value.split(/[,。;!\n]/u).find(part => verb && part.includes(verb)) ?? ''
+    const consultation = /[?？]|[吗么呢][。!\s]*$|如何|怎么|能否|是否|可否|可不可以|需要什么|哪些|有什么|咨询|教程|示例|举例|假如|假设|暂不|不要|别建|别创|不建|先不|仅(?:讨论|解释|整理)|只[是做需]|整理需求|需求整理|定制需求|需求池|需求文档|多少钱|多久/u.test(value)
+      || /(?:系统|应用|平台|项目|软件)(?:的)?(?:介绍|说明|方案|建议|计划|分析|文档|评估|报价|教程|流程|步骤|可行性|设计图|报告|需求书|大概|要多久)/u.test(subject)
+    const goal = verb && !consultation && /系统|项目|应用|平台|软件|\b(?:MES|ERP|CRM|WMS|QMS|OA)\b/iu.test(subject) ? value : ''
     if (!active && !goal) return source
     const frame = document.getElementById('workbench-main')
     if (!active && !frame) return source
     if (!sessions || !frame?.hasAttribute('data-gooci-development')) throw new Error('工作台员工身份尚未确认，未发送开发请求。')
-    if (goal && (!code || !/^[A-Z][A-Z0-9_]{0,31}$/.test(code))) throw new Error('请指定唯一项目缩写，例如「开发 OFFICE 办公用品领用系统」。')
     const intent = /^(?:打开|进入|继续开发)$/u.test(verb ?? '') ? 'open' : 'create'
+    const named = goal.match(/(?:缩写|代号|编码|简称|项目名|代码)\s*(?:为|是|:)?\s*([A-Za-z][A-Za-z0-9_]{0,31})(?![A-Za-z0-9_])/u)?.[1]
+    const codes = goal ? subject.match(/(?<![A-Za-z0-9_])(?:EXT_)?[A-Za-z][A-Za-z0-9_]{0,31}(?![A-Za-z0-9_])/gu) : null
+    const office = /办公用品.{0,12}领用/u.test(goal) || /\bOFFICE\b/iu.test(goal)
+    let code = (named ?? (codes?.length === 1 ? codes[0] : office ? 'OFFICE' : undefined))?.toUpperCase().replace(/^EXT_/, '')
+    // Stable short names make retries idempotent. Never send employee prompts to the registry.
+    if (goal && !code && intent === 'create') {
+      const title = subject.slice(subject.indexOf(verb!) + verb!.length).replace(/^\s*(?:一个|一套|一款|个|套|款)?/u, '').replace(/\s+/gu, '')
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(title))
+      code = 'APP_' + Array.from(new Uint8Array(digest, 0, 8), n => n.toString(16).padStart(2, '0')).join('').toUpperCase()
+    }
+    const denied = () => {
+      const message = '当前权限不足，请联系管理员在 OPS 为你开启「自研系统」权限。普通 AI 对话仍可使用。'
+      // Keep the denial visible in the conversation even when the composer suppresses rejected drafts.
+      if (typeof document.createElement === 'function' && typeof frame.prepend === 'function') {
+        document.getElementById('gooci-development-notice')?.remove()
+        const notice = document.createElement('div')
+        notice.id = 'gooci-development-notice'
+        notice.setAttribute('role', 'alert')
+        notice.style.cssText = 'padding:12px 16px;background:#fff7e6;color:#794300;font-size:14px;line-height:1.6;z-index:2;flex:none'
+        notice.textContent = message
+        const dismiss = document.createElement('button')
+        dismiss.type = 'button'
+        dismiss.textContent = '关闭'
+        dismiss.style.marginLeft = '12px'
+        dismiss.onclick = () => notice.remove()
+        notice.append(dismiss)
+        frame.prepend(notice)
+        setTimeout(() => notice.remove(), 15000)
+      }
+      return new Error(message)
+    }
+    if (goal && (!code || !/^[A-Z][A-Z0-9_]{0,31}$/.test(code)) && !(active && intent === 'open' && !code)) {
+      const access = await fetch('/gooci/session', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: signal ?? null })
+      if (!access.ok || !(await access.json()).modules?.includes('PLANT_MANAGEMENT')) throw denied()
+      throw new Error('请告诉我需要打开的项目缩写，例如「打开 MES 系统」。')
+    }
+    document.getElementById('gooci-development-notice')?.remove()
     // Only an affirmative storage requirement selects a template. Do not forward prompt text to the registry.
     const relational = intent === 'create' && (
-      /(?:^|[,。;\s]|系统|应用|项目)(?:需要|使用|采用|要求|启用)?\s*关系型(?:数据库|持久化|存储|项目|系统|应用)(?:[。!;,\s]|$)/u.test(goal)
-      || /^(?:新建|创建|开发)(?:一个|一套)?关系型(?:项目|系统|应用)(?:[。!;,\s]|$)/u.test(goal)
+      /(?:^|[,。;\s]|系统|应用|项目|平台)(?:需要|使用|采用|要求|启用)?\s*关系型(?:数据库|持久化|存储|项目|系统|应用)(?:[。!;,\s]|$)/u.test(goal)
+      || /^(?:新建|创建|开发)(?:一个|一套)?关系型(?:项目|系统|应用|平台)(?:[。!;,\s]|$)/u.test(goal)
     ) && !/不|无须|无需|免用|禁止|避免|别用|暂|待定|未定|以后|后续|可选|考虑|或者|静态|声明式|纯前端|现有|已有|沿用|复用|迁移|达梦|人大金仓|数据库引擎[:为是]|mysql|mariadb|postgres|\bpg\b|sqlite|oracle|sql\s*server|mssql|tidb|db2|oceanbase|gauss|mongo|redis|clickhouse|duckdb|\bh2\b/iu.test(goal)
     const response = await fetch('/gooci/plants/develop', {
       method: 'POST', credentials: 'same-origin', redirect: 'error',
@@ -242,6 +279,7 @@ export class ConversationController extends Service implements IConversation {
       body: JSON.stringify(code ? { shortName: code, intent, ...(relational ? { persistence: 'relational' } : {}) } : { id: active }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
     })
+    if (response.status === 403) throw denied()
     if (!response.ok) {
       const hint = response.status === 409 ? await this.developmentConflict(response) : ''
       throw new Error(`工作台未确认可开发项目（${response.status}），未发送请求。${hint}`)
@@ -349,6 +387,9 @@ export class ConversationController extends Service implements IConversation {
         ? { type: 'image' as const, ...await this.encodeImage(attachment.file) }
         : { type: 'file' as const, receiptId: uploadFor(attachment).receiptId }),
     )
+    const selection = takeSkills(session.sessionId)
+    const revisions = selection?.selected
+    if (revisions || (typeof document !== 'undefined' && document.querySelector('meta[name="gooci-managed-models"]'))) mode = 'queue'
     // Ordinary drafts must register the optimistic echo before returning to the input shell.
     if (typeof document !== 'undefined' && (document.getElementById('workbench-main')
       || this.ctx.get('sessions')?.list?.getSnapshot().byId[session.sessionId]?.cwd?.includes('.gooci-plants'))) {
@@ -357,6 +398,9 @@ export class ConversationController extends Service implements IConversation {
       if (original !== session) mode = 'queue'
     }
     const snapshot = session.getSnapshot()
+    if (selection?.attachments.length && snapshot.subagent !== null) {
+      throw new Error('子会话不支持本次授权附件，未发送。')
+    }
     if (snapshot.subagent !== null) {
       const uploaded = await serializeAttachments()
       const content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
@@ -376,19 +420,31 @@ export class ConversationController extends Service implements IConversation {
         finishRetirement?.(settlement)
       },
     })
-    let content: Parameters<SessionFace['prompt']>[0]
+    // This UUID already travels as requestId -> source.rpcId. The agent must
+    // reuse that exact id for selection.task on a selected-skill turn.
+    const taskId = submission.requestId
+    let preparing = false
+    let accepted = false
     try {
       await nextPaint()
       const uploaded = await serializeAttachments()
-      content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
+      const content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
+      if (selection?.attachments.length) {
+        preparing = true
+        await prepareSkillFiles(session.sessionId, taskId, selection, signal)
+      }
+      const result = await session.prompt(content, mode, signal, taskId, revisions)
+      if (!result.ok) return { kind: 'error' }
+      // Host admission transfers ownership; UI retirement is not task completion.
+      accepted = true
+      if (retirement !== undefined && (await retirement).reason !== 'observed') return { kind: 'error' }
+      return { kind: 'success' }
     } catch (error) {
       submission.abandon()
       throw error
+    } finally {
+      if (preparing && !accepted) await finishSkillFiles(session.sessionId, taskId)
     }
-    const result = await session.prompt(content, mode, signal, submission.requestId)
-    if (!result.ok) return { kind: 'error' }
-    if (retirement !== undefined && (await retirement).reason !== 'observed') return { kind: 'error' }
-    return { kind: 'success' }
   }
 
   /**

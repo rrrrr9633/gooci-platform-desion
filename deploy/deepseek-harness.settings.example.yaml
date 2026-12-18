@@ -1,0 +1,26 @@
+# DeepSeek Harness settings.yaml — 合并到目标实例的配置中，保留其他提供商。
+# CUSTOM_API_KEY 由目标实例的运行环境或凭据设置提供，不在此处填写密钥。
+ui-onboarding:
+  welcomeNoticeVersion: "2026-03-14.1"
+
+llm-pi-ai:
+  providers:
+    custom:
+      apiKeyEnv: CUSTOM_API_KEY
+      api: openai-completions
+      baseURL: https://new.zhushouzl.cloud/v1
+      models:
+        - id: "gemini-3.8-flash-high"
+          name: "@custom/gemini-3.8-flash-high"
+        - id: "grok-4.7"
+          name: "@custom/grok-4.7"
+        - id: "claude-opus-5-5"
+          name: "@custom/claude-opus-5-5"
+        - id: "claude-fable-5-1"
+          name: "@custom/claude-fable-5-1"
+        - id: "gemini-4-hydrogen"
+          name: "@custom/gemini-4-hydrogen"
+        - id: "gemini-4-neon"
+          name: "@custom/gemini-4-neon"
+        - id: "gpt-6.3-astra"
+          name: "@custom/gpt-6.3-astra"

@@ -8,6 +8,8 @@
  * model".
  */
 
+const managed = typeof document !== 'undefined' && !!document.querySelector('meta[name="gooci-managed-models"]')
+
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'command.label': '模型',
@@ -28,7 +30,7 @@ export const zh = {
   'error.action': '模型操作失败：{message}',
   'action.reload': '重新加载',
   'warning.groupLoad': '{name} 加载失败：{message}',
-  'empty.models': '没有可用的模型。',
+  'empty.models': managed ? '当前企业暂无可用模型，请联系管理员' : '没有可用的模型。',
   'blocked.composer': '当前模型不可用，请先选择模型',
   'empty.efforts': '当前模型未提供推理等级。',
 } satisfies Record<string, string>
@@ -56,7 +58,7 @@ export const en = {
   'error.action': 'Model operation failed: {message}',
   'action.reload': 'Reload',
   'warning.groupLoad': '{name} failed to load: {message}',
-  'empty.models': 'No models available.',
+  'empty.models': managed ? 'Your organization has no available models. Contact your administrator.' : 'No models available.',
   'blocked.composer': 'This model is unavailable — select one to continue',
   'empty.efforts': 'This model provides no reasoning effort levels.',
 } satisfies Record<ModelKey, string>

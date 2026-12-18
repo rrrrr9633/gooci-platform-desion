@@ -46,6 +46,7 @@ export class ModelDirectory {
   private generation = 0
   private disposed = false
   private resolved = false
+  private readonly managed = typeof document !== 'undefined' && !!document.querySelector('meta[name="gooci-managed-models"]')
   private readonly unsubscribeCatalog: () => void
   private readonly unsubscribeSelection: () => void
 
@@ -140,6 +141,10 @@ export class ModelDirectory {
     const catalog = this.catalog.store.getSnapshot()
     const projected = modelSelectionProjection(this.projected.getSnapshot())
     if (catalog.status !== 'ready' || catalog.value === null || projected === undefined) {
+      if (this.managed && catalog.status === 'error') {
+        this.store.set({ current: null, routable: false, groups: [], failures: [], status: 'error', error: catalog.error })
+        return
+      }
       if (this.resolved) {
         if (catalog.status === 'error') {
           this.store.update((state) => {
@@ -160,10 +165,13 @@ export class ModelDirectory {
       return
     }
     const current = projected.next ?? catalog.value.default
+    // A managed provider can remain active after a single model is withdrawn.
+    const allowed = !this.managed || catalog.value.groups.some(group =>
+      group.id === current.provider && group.models.some(model => model.id === current.model))
     this.resolved = true
     this.store.set({
-      current,
-      routable: catalog.value.routableProviders.includes(current.provider),
+      current: allowed ? current : null,
+      routable: allowed && catalog.value.routableProviders.includes(current.provider),
       groups: catalog.value.groups,
       failures: catalog.value.failures,
       status: this.store.getSnapshot().status === 'selecting'

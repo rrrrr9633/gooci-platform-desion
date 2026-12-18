@@ -17,7 +17,7 @@ public final class YanweiApps {
             new App("EXT_YANWEI_ARCHIVE", "图文档管理", "draw", "archive", 10),
             new App("EXT_YANWEI_QUALITY", "质量检验", "qc", "qc", 20),
             new App("EXT_YANWEI_ORDER", "订单管理", "order", "order", 30),
-            new App("EXT_YANWEI_REPORT", "报告生成器", "delivery", "ship", 40)
+            new App("EXT_YANWEI_REPORT", "报告生成器", "report", "ship", 40)
     );
 
     private static final Map<String, App> BY_CODE = ALL.stream()

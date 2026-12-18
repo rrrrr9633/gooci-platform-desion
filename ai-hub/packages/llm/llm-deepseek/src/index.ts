@@ -50,6 +50,7 @@ export type { DeepSeekUploadRecord } from './common/upload-index.ts'
 export type { RequestDefaults } from './common/types.ts'
 export type * from './protocols/chat-completions/types.ts'
 
+import { managedModels } from '@deepseek-ai/dsh-llm'
 export const name = 'llm-deepseek'
 export const inject = ['llm']
 
@@ -57,6 +58,7 @@ const NS = 'llm-deepseek'
 const PROVIDER = 'deepseek-official'
 
 export function apply(ctx: Context, config: Config): void {
+  if (managedModels) config = { protocol: 'chat-completions', baseURL: managedModels.url(PROVIDER) }
   let current: () => Config = () => config
   let lastRaw: Config | undefined
   let lastGood: ResolvedDeepSeekOptions | undefined
@@ -84,6 +86,7 @@ export function apply(ctx: Context, config: Config): void {
   const resolveApiKey = async (connection: ResolvedDeepSeekOptions): Promise<string> => {
     // Every credential fact comes from the caller's snapshot, so a rejected
     // settings generation cannot leak its key onto the previous endpoint.
+    if (managedModels) return managedModels.token()
     const ref = connection.apiKeyEnv
     const credentials = ctx.get('credentials')
     if (credentials !== undefined) {
@@ -125,6 +128,10 @@ export function apply(ctx: Context, config: Config): void {
         ?? Promise.resolve({ fields: {}, accept: () => Promise.resolve() })
     },
   })
+  if (managedModels) {
+    ctx.llm.registerAdapter([PROVIDER], adapter)
+    return
+  }
   ctx.llm.registerConfigurableProviders([
     { provider: PROVIDER, displayName: 'DeepSeek', settingsNs: NS, settingsPath: [] },
   ])

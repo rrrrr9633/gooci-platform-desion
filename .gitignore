@@ -1,12 +1,50 @@
-# Local copies and standalone build workspaces
-/yanwei-platform/
-/backend/
+# Standalone build workspaces (not the backend or yanwei-platform sources)
 /pg-build-*/
 /verify-standalone-*/
 /standalone-build-*/
 /deploy/ai-hub-store/
 /deploy/recovery/
 /deploy/cold-*/
+
+# Local GOOCI, Yanwei and AI Hub state. Do not ignore src/data, skills or packages/storage.
+.classic-local/
+.dsh-build/
+.gooci-local/
+.yanwei-local/
+/GOOCI/.local/
+/GOOCI/data/
+/GOOCI/backend/data/
+/GOOCI/backend/uploads/
+/GOOCI/backend/storage/
+/GOOCI/backend/runtime/
+/GOOCI/frontend/.local/
+/GOOCI/frontend/data/
+/GOOCI/frontend/storage/
+/GOOCI-data/
+/gooci-data/
+/yanwei-data/
+/ai-hub-data/
+/gooci/.local/
+/gooci/data/
+/gooci/backend/data/
+/gooci/backend/uploads/
+/gooci/backend/storage/
+/gooci/backend/runtime/
+/yanwei-platform/.local/
+/yanwei-platform/data/
+/yanwei-platform/backend/data/
+/yanwei-platform/backend/uploads/
+/yanwei-platform/backend/storage/
+/yanwei-platform/backend/runtime/
+/ai-hub/.local/
+/ai-hub/.dsh/
+/ai-hub/data/
+/ai-hub/storage/
+/ai-hub/runtime/
+/deploy/gooci-data/
+/deploy/yanwei-data/
+/deploy/ai-hub-data/
+/deploy/yanwei-pgdata/
 
 # Local release bundles (keep deployment scripts)
 /release/
@@ -26,7 +64,7 @@
 /deploy/*.tgz
 /deploy/*.zip
 
-# Dependencies, package caches and build outputs
+# Dependencies and package caches; keep lockfiles
 node_modules/
 .pnpm/
 .pnpm-store/
@@ -39,12 +77,36 @@ npm-cache/
 node-compile-cache/
 .node-compile-cache/
 .vite/
-dist/
-target/
 *.tsbuildinfo
+
+# Output roots only: lib, dist and target can also be source directories.
+/dist/
+/target/
+/backend/target/
+/GOOCI/backend/target/
+/GOOCI/frontend/dist/
+/GOOCI/frontend/dist-*/
+/gooci/backend/target/
+/gooci/frontend/dist/
+/gooci/frontend/dist-*/
+/yanwei-platform/backend/target/
+/yanwei-platform/frontend/dist/
+/yanwei-platform/frontend/dist-*/
+/dsh-runtime/target/
+/dsh-runtime/*/target/
+/ai-hub/dist/
+/ai-hub/apps/*/dist/
 /ai-hub/apps/*/lib/
+/ai-hub/packages/*/*/dist/
 /ai-hub/packages/*/*/lib/
+/ai-hub/vendor/*/dist/
 /ai-hub/vendor/*/lib/
+/ai-hub/native/*/target/
+/ai-hub/native/system/packages/*/lib/
+/ai-hub/website/dist/
+/zhigu/dist/
+/zhigu/libs/*/dist/
+/zhigu/packages/*/dist/
 
 # Logs, editor state and Python caches
 logs/
@@ -66,15 +128,92 @@ __pycache__/
 .venv/
 venv/
 
-# Local configuration and key material, not the credentials source package
-.env
-.env.*
-*.local.env
-*.env.local
+# Machine-specific preview settings, not local launchers or Compose definitions
+/gooci-local-*.conf
+/gooci-preview*.conf
+/gooci-preview*.local.json
+/deploy/gooci-local-*.conf
+/deploy/gooci-preview*.conf
+/deploy/deepseek-harness.settings.yaml
+/deploy/deepseek-harness.settings.yml
+*.local.conf
 *.local.properties
 application-local.properties
 application-local.yml
 application-local.yaml
+
+# Local configuration and secret files, not the credentials source package
+.env
+.env.*
+*.env
+*.env.local
+*.secret
+*.secrets
+credentials.json
+credentials.yaml
+credentials.yml
+credentials.local.*
+secret.json
+secret.local.*
+secrets.json
+secrets.yml
+secrets.yaml
+secrets.local.*
+*.secret.json
+*.secrets.json
+**/.secrets/*
+/secrets/*
+/deploy/secrets/*
+
+# Kubernetes secrets and rendered manifests, not Helm templates.
+**/k8s/**/secret.yaml
+**/k8s/**/secret.yml
+**/k8s/**/*-secret.yaml
+**/k8s/**/*-secret.yml
+**/k8s/**/*-secrets.yaml
+**/k8s/**/*-secrets.yml
+**/k8s/**/*.secret.yaml
+**/k8s/**/*.secret.yml
+**/k8s/**/*.secrets.yaml
+**/k8s/**/*.secrets.yml
+**/k8s/**/secrets/*
+!**/k8s/**/templates/**/*.yaml
+!**/k8s/**/templates/**/*.yml
+
+# Local Kubernetes inputs. Keep overlay manifests and kustomization.yaml.
+**/.kube/config
+kubeconfig
+*.kubeconfig
+**/k8s/**/kubeconfig.*
+**/k8s/**/*.local.yaml
+**/k8s/**/*.local.yml
+**/k8s/**/*.local.json
+**/k8s/**/*.private.yaml
+**/k8s/**/*.private.yml
+**/k8s/**/values-local.yaml
+**/k8s/**/values-local.yml
+**/k8s/**/secret-local.yaml
+**/k8s/**/secret-local.yml
+**/k8s/**/secrets-local.yaml
+**/k8s/**/secrets-local.yml
+**/k8s/**/local/values.yaml
+**/k8s/**/local/values.yml
+**/k8s/**/local/config
+**/k8s/**/.local/*
+
+# Public examples, including .env.*.example and *.example.yaml
+!*.example
+!*.sample
+!*.template
+!*.example.*
+!*.sample.*
+!*.template.*
+
+# Private local overrides take precedence over an example in the basename.
+.env.*.local
+*.env.local
+
+# Never re-include key material or backups just because the name contains .example.
 .pgpass
 *.key
 *.pem
@@ -82,27 +221,9 @@ application-local.yaml
 *.pfx
 *.jks
 *.keystore
-credentials.json
-credentials.local.*
-secrets.json
-secrets.yml
-secrets.yaml
-secrets.local.*
-.secrets/*
-/secrets/*
-/deploy/secrets/*
-!.env.example
-!.env.sample
-!.env.template
-!.env.*.example
-!.env.*.sample
-!.env.*.template
-!*.example
-!*.sample
-!*.template
-!*.example.*
-!*.sample.*
-!*.template.*
+*.kdbx
+id_rsa
+id_ed25519
 
 # Local database clusters, SQLite files and backups; keep SQL sources
 pgdata/
@@ -115,8 +236,14 @@ postgresql-data/
 /mysql-data/
 /backup/
 /backups/
+/backup-*/
 /deploy/backup/
 /deploy/backups/
+/deploy/backup-*/
+/database/backups/
+/gooci/**/backups/
+/yanwei-platform/**/backups/
+/ai-hub/backups/
 *.db
 *.db-wal
 *.db-shm
@@ -128,7 +255,15 @@ postgresql-data/
 *.dump
 *.dump.gz
 *.backup
+*.backup.gz
+*.backup-*
+*.backup.[0-9]*
 *.bak
+*.bak-*
+*.bak.[0-9]*
+*.orig
+*~
 *.sql.gz
 *.sql.bz2
 *.sql.xz
+*.sql.zst

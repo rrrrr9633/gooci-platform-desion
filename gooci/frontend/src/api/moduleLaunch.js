@@ -1,13 +1,14 @@
 import { ElMessage } from 'element-plus'
 import http from './http'
+import { isReleasedApp } from './aiRelease.mjs'
 
 export const AI_CODES = new Set(['AI_ZHIGU', 'AI_HUB', 'APP_EQKB', 'APP_SAFETY', 'APP_RDKB', 'APP_APS', 'APP_VOUCHER', 'APP_RECON'])
 export const YANWEI_CODES = new Set(['EXT_YANWEI_ARCHIVE', 'EXT_YANWEI_QUALITY', 'EXT_YANWEI_ORDER', 'EXT_YANWEI_REPORT'])
-const YANWEI_ENTRY = {
+export const YANWEI_ENTRY = {
   EXT_YANWEI_ARCHIVE: 'draw',
   EXT_YANWEI_QUALITY: 'qc',
   EXT_YANWEI_ORDER: 'order',
-  EXT_YANWEI_REPORT: 'delivery'
+  EXT_YANWEI_REPORT: 'report'
 }
 
 function openHref(href, replace) {
@@ -34,8 +35,12 @@ async function rememberHubActor() {
 }
 
 export async function openAiLaunch(appCode, replace = false, fallbackUrl = '') {
+  if (!isReleasedApp(appCode)) {
+    ElMessage.warning('该应用暂未开放')
+    return false
+  }
   const zhigu = appCode === 'AI_ZHIGU'
-  if (!zhigu) await rememberHubActor()
+  const builtin = zhigu || appCode === 'AI_HUB'
   const tab = replace ? null : window.open('about:blank', '_blank')
   if (!replace && !tab) {
     ElMessage.warning('浏览器拦截了新页面，请允许此站点弹出窗口')
@@ -43,23 +48,29 @@ export async function openAiLaunch(appCode, replace = false, fallbackUrl = '') {
   }
   if (tab) tab.opener = null
   try {
+    if (!zhigu) await rememberHubActor()
     const launch = await http.post('/cloud-launch/issue', { appCode })
     const target = new URL('/gooci/enter', launch.publicOrigin)
-    if (zhigu && (!/^[A-Za-z0-9_-]{43}$/.test(launch.code) ||
+    if (builtin && (!/^[A-Za-z0-9_-]{43}$/.test(launch.code) ||
       ![target.origin, target.origin + '/'].includes(launch.publicOrigin) ||
       !(target.protocol === 'https:' || (target.protocol === 'http:' && loopbackHost(target.hostname))))) {
-      throw new Error('智谷登录入口配置无效')
+      throw new Error('AI 登录入口配置无效')
     }
     target.searchParams.set('code', launch.code)
-    if (!zhigu && appCode !== 'AI_HUB') target.searchParams.set('fn', appCode)
+    if (!builtin) target.searchParams.set('fn', appCode)
     if (tab) tab.location.replace(target.href)
     else window.location.replace(target.href)
     return true
   } catch (error) {
     if (tab) tab.close()
-    if (zhigu) throw error
-    const fn = appCode === 'AI_HUB' ? '' : appCode
-    if (fallbackUrl && openPublicModule(fallbackUrl, fn, replace)) {
+    if (builtin) {
+      if (error?.response?.status === 503 || error?.status === 503) {
+        ElMessage.warning(`${zhigu ? '智谷 AI' : 'GOOCI AI 中台'}尚未完成部署，请联系运营人员核对服务地址和企业绑定。`)
+        return false
+      }
+      throw error
+    }
+    if (fallbackUrl && openPublicModule(fallbackUrl, appCode, replace)) {
       return true
     }
     throw error

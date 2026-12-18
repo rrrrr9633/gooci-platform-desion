@@ -1,6 +1,7 @@
 /** Shared projection of the live LLM registry into the browser model catalog. */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { managedModels } from '@deepseek-ai/dsh-llm'
 import type {
   ModelCatalog,
   ModelReasoning,
@@ -15,8 +16,10 @@ import type {
  */
 export async function buildModelCatalog(
   ctx: Context,
-  defaultSelection: ModelSelection = ctx.agentDefaultModel.currentSelection(),
+  defaultSelection?: ModelSelection,
 ): Promise<ModelCatalog> {
+  if (managedModels) await managedModels.refresh()
+  const selection = managedModels?.selection ?? defaultSelection ?? ctx.agentDefaultModel.currentSelection()
   const providers = ctx.llm.listProviders()
   const catalog = await Promise.all(providers.map(async (provider) => {
     try {
@@ -58,7 +61,7 @@ export async function buildModelCatalog(
     }
   }))
   return {
-    default: { ...defaultSelection },
+    default: { ...selection },
     routableProviders: providers.map(provider => provider.id),
     groups: catalog.flatMap(item => item.kind === 'group' ? [item.group] : [])
       .filter(group => group.models.length > 0),

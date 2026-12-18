@@ -10,44 +10,38 @@
       </div>
       <div class="right" v-if="enter">
         <el-button size="small" type="primary" plain :loading="aiLoading" @click="editAi">编辑 AI 服务</el-button>
+        <OpsAiModels v-if="aiRoute.params.id" :key="aiRoute.params.id" :enterprise="String(aiRoute.params.id)" :name="enter.enterName" />
         <el-button size="small" type="warning" plain :disabled="enter.holdFlag === '1'" @click="holdOpen = true">人工续费</el-button>
         <el-dialog v-model="aiOpen" append-to-body width="min(860px, 94vw)" :title="`编辑 AI 服务 · ${enter.enterName}`"
           :close-on-click-modal="false" :close-on-press-escape="!aiSaving" :show-close="!aiSaving" destroy-on-close>
           <el-form label-position="top" :disabled="aiSaving" @submit.prevent="saveAi">
-            <p v-if="aiLegacy" class="ops-lead">当前沿用经典版原权限。选择服务并保存后，将改用下方规则。</p>
-            <el-form-item label="AI 服务" required>
-              <el-radio-group v-model="aiDraft.service" @change="changeAiService">
+            <el-form-item label="企业开通的应用" required>
+              <el-radio-group v-model="aiDraft.service">
                 <el-radio v-for="(name, code) in aiLabels" :key="code" :label="code">{{ name }}</el-radio>
               </el-radio-group>
             </el-form-item>
-            <p v-if="aiDraft.service === 'OFF'">保存将清除该企业的规则，所有员工都不能使用 AI。</p>
-            <template v-else-if="aiDraft.service !== 'LEGACY'">
-              <el-form-item label="默认版本" required>
-                <el-radio-group v-model="aiDraft.defaultVersion">
-                  <el-radio v-for="code in aiVersions.filter(v => v !== 'BOTH')" :key="code" :label="code">{{ aiLabels[code] }}</el-radio>
-                </el-radio-group>
-              </el-form-item>
-              <h3>授权范围</h3>
-              <p>全员、部门和员工授权合并生效。没有匹配规则的员工无权限。切换服务后请核对各条规则的版本。</p>
-              <div v-for="(rule, i) in aiDraft.rules" :key="i" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
-                <el-select v-model="rule.scope" style="width:130px" :aria-label="`第 ${i+1} 条授权范围`"
+            <p v-if="aiDraft.service === 'OFF'">保存后将关闭经典 AI，并清除经典 AI 的员工授权。</p>
+            <p v-else>开通经典 AI 不会自动授权。请在下方选择可使用的员工。</p>
+            <section v-for="app in activeAiApps" :key="app" :aria-label="aiApps[app] + ' 员工授权'">
+              <el-divider content-position="left">{{ aiApps[app] }} · 员工授权</el-divider>
+              <p v-if="!aiRules(app).length" role="status">尚未授权，员工看不到此入口。</p>
+              <p v-else-if="aiRules(app).some(rule => rule.scope === 'ALL')" role="status">{{ aiApps[app] }} 已选择全部员工。若只授权指定部门或员工，请先移除全员规则。</p>
+              <div v-for="(rule, i) in aiRules(app)" :key="app + i" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+                <el-select v-model="rule.scope" style="width:130px" :aria-label="`${aiApps[app]} 第 ${i+1} 条授权范围`"
                   @change="rule.targetId = ''; rule.includeChildren = false">
-                  <el-option label="全部员工" value="ALL" />
-                  <el-option label="指定部门" value="DEPT" />
                   <el-option label="指定员工" value="USER" />
+                  <el-option label="指定部门" value="DEPT" />
+                  <el-option label="全部员工" value="ALL" />
                 </el-select>
                 <el-select v-if="rule.scope !== 'ALL'" v-model="rule.targetId" filterable style="flex:1;min-width:165px"
                   :placeholder="rule.scope === 'DEPT' ? '选择部门' : '选择员工'">
                   <el-option v-for="item in aiTargets(rule.scope)" :key="item.id" :label="aiOptionLabel(item)" :value="item.id" />
                 </el-select>
                 <el-checkbox v-if="rule.scope === 'DEPT'" v-model="rule.includeChildren">包含下级部门</el-checkbox>
-                <el-select v-model="rule.version" style="width:180px" :aria-label="`第 ${i+1} 条授权版本`">
-                  <el-option v-for="code in aiVersions" :key="code" :label="aiLabels[code]" :value="code" />
-                </el-select>
-                <el-button type="danger" link @click="aiDraft.rules.splice(i,1)">移除</el-button>
+                <el-button type="danger" link @click="removeAiRule(rule)">移除</el-button>
               </div>
-              <el-button plain @click="addAiRule">添加授权规则</el-button>
-            </template>
+              <el-button plain @click="addAiRule(app)">添加授权规则</el-button>
+            </section>
             <el-divider />
             <el-form-item label="查询员工当前生效权限（不含未保存修改）">
               <el-select v-model="aiCheckUser" clearable filterable placeholder="选择员工" style="max-width:300px" @change="checkAi">
@@ -58,7 +52,7 @@
           </el-form>
           <template #footer>
             <el-button :disabled="aiSaving" @click="aiOpen=false">取消</el-button>
-            <el-button type="primary" :disabled="aiDraft.service === 'LEGACY'" :loading="aiSaving" @click="saveAi">保存</el-button>
+            <el-button type="primary" :loading="aiSaving" @click="saveAi">保存</el-button>
           </template>
         </el-dialog>
         <el-button size="small" plain :disabled="enter.holdFlag !== '1'" @click="unholdOpen = true">解冻</el-button>
@@ -73,7 +67,7 @@
       </div>
       <div class="kpi">
         <div class="l">已开通应用</div>
-        <div class="v">{{ rows.length }}<small>个 · 对客 {{ visibleCount }}</small></div>
+        <div class="v">{{ releasedRows.length }}<small>个 · 对客 {{ visibleCount }}</small></div>
       </div>
       <div class="kpi">
         <div class="l">存储占用</div>
@@ -120,11 +114,11 @@
         <h3>已开通应用</h3>
         <div class="r">
           <el-button size="small" type="primary" @click="openImplant">开通</el-button>
-          <el-button size="small" @click="fillYanweiLocal">填入延伟本机</el-button>
+          <el-button size="small" @click="fillYanweiLocal">补齐延伟地址</el-button>
         </div>
       </div>
       <p class="hint">从应用中心选已上架应用开通。下一跳首选本机 <code>http://127.0.0.1:端口</code>。探活「可达」只表示工作台服务能连到目标。关闭对客并保存后，才能删除。</p>
-      <el-table :key="route.params.id" :data="rows" row-key="appCode" stripe>
+      <el-table :key="route.params.id" :data="releasedRows" row-key="appCode" stripe>
         <el-table-column prop="appName" label="应用" min-width="160" />
         <el-table-column prop="appCode" label="代码" width="140" />
         <el-table-column label="入口" min-width="160" prop="entryPath" />
@@ -241,6 +235,28 @@
         <el-button type="danger" :loading="acting" @click="submitRetire">确认注销</el-button>
       </template>
     </el-dialog>
+    <section v-if="enter && aiRoute.params.id" class="deploy" aria-label="AI 服务地址">
+      <h3>AI 服务地址</h3>
+      <p class="note">企业专属地址优先。平台默认地址对所有未设置专属地址的企业生效，不会更改员工权限。</p>
+      <p v-if="addressError" role="alert">{{ addressError }} <el-button link type="primary" @click="loadAddresses">重试</el-button></p>
+      <p v-else-if="!addressRows.length" role="status">正在读取部署配置…</p>
+      <el-form v-for="row in addressRows" :key="row.version" label-position="top" :disabled="addressBusy" @submit.prevent>
+        <h4>{{ aiLabels[row.version] }}</h4>
+        <p class="note" role="status" style="overflow-wrap:anywhere">{{ row.ready ? '已匹配' : '待配置' }} · {{ row.reason }}<br>
+          {{ row.custom ? '企业专属' : row.platform ? '继承平台默认' : '沿用原部署' }}：{{ row.effective || '尚未设置' }}
+          <span v-if="row.registered && row.registered !== row.effective"><br>已登记：{{ row.registered }}</span>
+        </p>
+        <el-form-item label="平台默认地址">
+          <el-input v-model.trim="row.platformInput" maxlength="255" placeholder="对应版本已登记的服务地址" />
+          <el-button :disabled="!row.platformInput || row.platformInput === row.platform" @click="saveAddress(row, 'PLATFORM', row.platformInput)">更新平台默认</el-button>
+        </el-form-item>
+        <el-form-item label="企业专属地址">
+          <el-input v-model.trim="row.customInput" maxlength="255" :placeholder="row.platform || '未单独设置'" />
+          <el-button type="primary" plain :disabled="!row.customInput || row.customInput === row.custom" @click="saveAddress(row, 'ENTERPRISE', row.customInput)">保存专属地址</el-button>
+          <el-button :disabled="!row.custom" @click="saveAddress(row, 'ENTERPRISE', '')">恢复默认</el-button>
+        </el-form-item>
+      </el-form>
+    </section>
   </div>
 </template>
 
@@ -249,23 +265,78 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import opsHttp from '../../api/opsHttp'
+import OpsAiModels from './OpsAiModels.vue'
+import { aiApps, aiLabels, editablePolicy, isReleasedApp, mergePolicy } from '../../api/aiRelease.mjs'
 
 const aiRoute = useRoute()
-const aiLabels = { OFF: '未开通', ZHIGU: '智谷 AI（正式版）', CLASSIC: 'GOOCI AI（经典版）', BOTH: '双版本开通' }
+const addressBusy = ref(false)
+const addressRows = ref([])
+const addressError = ref('')
+let addressRevision = 0
+const addressPath = id => `/enters/${encodeURIComponent(id)}/ai/origins`
+function setAddresses(rows) {
+  const available = Array.isArray(rows) ? rows.filter(row => Object.hasOwn(aiApps, row.version)) : []
+  if (Object.keys(aiApps).some(version => available.filter(row => row.version === version).length !== 1)) {
+    throw new Error('配置读取失败')
+  }
+  addressRows.value = available.map(row => ({ ...row, platformInput: row.platform || '', customInput: row.custom || '' }))
+}
+async function loadAddresses() {
+  const revision = ++addressRevision
+  const id = aiRoute.params.id
+  addressBusy.value = false
+  addressError.value = ''
+  addressRows.value = []
+  if (!id) return
+  try {
+    const rows = await opsHttp.get(addressPath(id))
+    if (revision === addressRevision) setAddresses(rows)
+  } catch {
+    if (revision === addressRevision) addressError.value = '未能读取部署配置，请核对运营权限和服务状态。'
+  }
+}
+watch(() => aiRoute.params.id, loadAddresses, { immediate: true })
+async function saveAddress(row, scope, origin) {
+  if (addressBusy.value) return
+  const revision = addressRevision
+  const id = aiRoute.params.id
+  const platform = scope === 'PLATFORM'
+  const previous = platform ? row.platform : row.custom
+  addressBusy.value = true
+  try {
+    if (platform || !origin) {
+      const prompt = platform ? '所有继承此版本默认地址的企业都会受影响。确认更新？' : '清除本企业的专属地址并恢复继承？'
+      await ElMessageBox.confirm(prompt, aiLabels[row.version], { type: 'warning', confirmButtonText: '确认', cancelButtonText: '取消' })
+    }
+    if (revision !== addressRevision || id !== aiRoute.params.id) return
+    const rows = await opsHttp.put(addressPath(id), { version: row.version, scope, origin, previous })
+    if (revision !== addressRevision) return
+    const saved = rows.find(item => item.version === row.version)
+    if (!saved) throw new Error('保存结果未确认')
+    const field = platform ? 'platformInput' : 'customInput'
+    Object.assign(row, saved, { [field]: origin })
+    ElMessage.success(origin ? '地址已保存' : '已恢复继承')
+  } catch (err) {
+    if (revision === addressRevision && !['cancel', 'close'].includes(err)) ElMessage.error('地址未确认，请核对已登记的部署地址并刷新。')
+  } finally {
+    if (revision === addressRevision) addressBusy.value = false
+  }
+}
 const aiOpen = ref(false)
 const aiLoading = ref(false)
 const aiSaving = ref(false)
-const aiLegacy = ref(false)
-const aiDraft = ref({ service: 'LEGACY', defaultVersion: null, rules: [] })
+const aiDraft = ref({ service: 'OFF', rules: [] })
 const aiOptions = ref({ departments: [], users: [] })
 const aiCheckUser = ref('')
 const aiResult = ref('')
 const aiEnterprise = ref('')
-const aiVersions = computed(() => aiDraft.value.service === 'BOTH' ? ['ZHIGU', 'CLASSIC', 'BOTH'] : [aiDraft.value.service])
+const activeAiApps = computed(() => Object.keys(aiApps).filter(app => ['BOTH', app].includes(aiDraft.value.service)))
+const aiRules = app => aiDraft.value.rules.filter(rule => rule.version === app)
 const aiUrl = id => `/enters/${encodeURIComponent(id)}/ai`
 const aiTargets = scope => scope === 'DEPT' ? aiOptions.value.departments : aiOptions.value.users
 const aiOptionLabel = item => `${item.name} · ${item.code || item.id}`
 let aiRevision = 0
+let previouslyGranted = []
 watch(() => aiRoute.params.id, () => {
   aiRevision++
   aiOpen.value = aiLoading.value = aiSaving.value = false
@@ -282,13 +353,11 @@ async function editAi() {
       opsHttp.get(aiUrl(id)), opsHttp.get(`${aiUrl(id)}/options`)
     ])
     if (revision !== aiRevision || aiRoute.params.id !== id) return
-    // 旧工作台或未迁移的后端不能作为编辑目标，不以空配置代替读取失败。
-    if (!policy || !['LEGACY', ...Object.keys(aiLabels)].includes(policy.service) || !Array.isArray(policy.rules)
-        || !Array.isArray(options?.departments) || !Array.isArray(options?.users)) throw new Error('配置不可用')
+    if (!Array.isArray(options?.departments) || !Array.isArray(options?.users)) throw new Error('配置不可用')
+    aiDraft.value = editablePolicy(policy)
     aiEnterprise.value = id
-    aiDraft.value = policy
+    previouslyGranted = activeAiApps.value.filter(app => aiRules(app).length)
     aiOptions.value = options
-    aiLegacy.value = policy.service === 'LEGACY'
     aiCheckUser.value = aiResult.value = ''
     aiOpen.value = true
   } catch {
@@ -298,45 +367,39 @@ async function editAi() {
   }
 }
 
-function changeAiService(service) {
-  const draft = aiDraft.value
-  if (service === 'OFF') {
-    draft.defaultVersion = null
-  } else if (service === 'BOTH') {
-    draft.defaultVersion ||= 'ZHIGU'
-  } else {
-    draft.defaultVersion = service
-    // 不把原本仅限另一版本的规则自动改为当前版本，以免扩大授权。
-    draft.rules = draft.rules.filter(rule => [service, 'BOTH'].includes(rule.version))
-    draft.rules.forEach(rule => { rule.version = service })
-  }
+function addAiRule(app) {
+  aiDraft.value.rules.push({ scope: 'USER', targetId: '', includeChildren: false, version: app })
 }
-
-function addAiRule() {
-  aiDraft.value.rules.push({ scope: 'USER', targetId: '', includeChildren: false, version: aiDraft.value.defaultVersion })
+function removeAiRule(rule) {
+  aiDraft.value.rules = aiDraft.value.rules.filter(item => item !== rule)
 }
 
 async function saveAi() {
   const id = aiEnterprise.value
   const revision = aiRevision
   if (!aiOpen.value || !id || id !== aiRoute.params.id || aiSaving.value) return
-  const { service, defaultVersion, rules } = aiDraft.value
+  const { service } = aiDraft.value
   if (!Object.hasOwn(aiLabels, service)) return
-  const active = service === 'OFF' ? [] : rules
+  // 暂时切换选项不销毁草稿；只提交仍开通应用的独立授权。
+  const active = activeAiApps.value.flatMap(aiRules)
   if (active.some(rule => rule.scope !== 'ALL' && !aiTargets(rule.scope).some(item => item.id === rule.targetId))) {
     return ElMessage.warning('请为每条规则选择本企业的有效部门或员工。')
   }
+  const removed = previouslyGranted.filter(app => !active.some(r => r.version === app))
   aiSaving.value = true
   try {
-    if (!active.length) {
+    if (removed.length) {
       try {
-        await ElMessageBox.confirm('保存后，本企业所有员工都将无法使用 AI。是否继续？', '确认授权范围', { type: 'warning' })
+        await ElMessageBox.confirm(`保存后将清除${removed.map(app => aiApps[app]).join('、')}的员工授权。是否继续？`, '确认授权范围', { type: 'warning' })
       } catch { return }
     }
     if (revision !== aiRevision || id !== aiRoute.params.id || !aiOpen.value) return
-    const saved = await opsHttp.post(aiUrl(id), { service, defaultVersion, rules: active })
+    const current = await opsHttp.get(aiUrl(id))
+    if (revision !== aiRevision || id !== aiRoute.params.id || !aiOpen.value) return
+    const payload = mergePolicy(current, { service, rules: active })
+    const saved = await opsHttp.post(aiUrl(id), payload)
     if (revision !== aiRevision) return
-    if (saved?.service !== service || !Array.isArray(saved.rules)) throw new Error('无法确认保存结果')
+    if (saved?.service !== payload.service || !Array.isArray(saved.rules)) throw new Error('无法确认保存结果')
     aiOpen.value = false
     ElMessage.success('企业 AI 授权已保存')
   } catch {
@@ -353,8 +416,8 @@ async function checkAi(userId) {
   try {
     const result = await opsHttp.get(`${aiUrl(aiEnterprise.value)}/effective`, { params: { userId } })
     if (revision !== aiRevision || aiCheckUser.value !== userId) return
-    const versions = [result.zhigu && '智谷 AI', result.classic && 'GOOCI AI'].filter(Boolean)
-    aiResult.value = versions.length ? `${versions.join('、')} · 默认：${aiLabels[result.defaultVersion]}` : '无 AI 权限'
+    aiResult.value = Object.entries(aiApps).filter(([code]) => result[code.toLowerCase()])
+      .map(([, name]) => name).join('、') || '无可用 AI 权限'
   } catch {
     if (revision === aiRevision && aiCheckUser.value === userId) aiResult.value = '查询失败，请检查员工与企业状态。'
   }
@@ -383,22 +446,31 @@ const retireCode = ref('')
 const retireRemark = ref('')
 const holdForm = reactive({ reason: '', untilDate: '', remark: '' })
 
-const YANWEI_LOCAL = {
-  EXT_YANWEI_ARCHIVE: 'http://127.0.0.1:20007/?entry=draw',
-  EXT_YANWEI_QUALITY: 'http://127.0.0.1:20007/?entry=qc',
-  EXT_YANWEI_ORDER: 'http://127.0.0.1:20007/?entry=order',
-  EXT_YANWEI_REPORT: 'http://127.0.0.1:20007/?entry=delivery'
+import { YANWEI_ENTRY } from '../../api/moduleLaunch'
+
+function yanweiHref(code) {
+  if (!Object.hasOwn(YANWEI_ENTRY, code)) return ''
+  const origins = new Set()
+  for (const row of rows.value) {
+    if (!Object.hasOwn(YANWEI_ENTRY, row.appCode) || !row.targetUrl) continue
+    try {
+      const url = new URL(row.targetUrl)
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return ''
+      origins.add(url.origin)
+    } catch { return '' }
+  }
+  return origins.size === 1 ? `${[...origins][0]}/?entry=${YANWEI_ENTRY[code]}` : ''
 }
 
 function targetPlaceholder(row) {
-  return YANWEI_LOCAL[row.appCode] || (row.appCode === 'AI_HUB' ? 'http://127.0.0.1:20009' : 'http://127.0.0.1:端口')
+  return yanweiHref(row.appCode) || '请输入已登记的服务地址'
 }
 
 function fillYanweiLocal() {
-  for (const row of rows.value) {
-    const href = YANWEI_LOCAL[row.appCode]
-    if (href) row.targetUrl = href
-  }
+  const targets = rows.value.filter(row => Object.hasOwn(YANWEI_ENTRY, row.appCode) && !row.targetUrl)
+  if (!targets.length) return ElMessage.info('没有需要补齐的延伟地址')
+  if (!yanweiHref(targets[0].appCode)) return ElMessage.warning('请先填写同一企业的延伟服务地址，已有地址不一致时请逐项填写')
+  for (const row of targets) row.targetUrl = yanweiHref(row.appCode)
 }
 const form = reactive({
   appCode: '',
@@ -407,11 +479,12 @@ const form = reactive({
   entryPath: ''
 })
 const enter = computed(() => enters.value.find((item) => item.id === route.params.id))
+const releasedRows = computed(() => rows.value.filter(row => isReleasedApp(row.appCode)))
 const openedCodes = computed(() => new Set(rows.value.map((row) => row.appCode)))
 const pickableCatalog = computed(() => {
   const enterId = route.params.id
   return catalogRows.value.filter((item) => {
-    if (!item.appCode || openedCodes.value.has(item.appCode)) return false
+    if (!item.appCode || !isReleasedApp(item.appCode) || openedCodes.value.has(item.appCode)) return false
     if (item.statusFlag === 'draft' || item.statusFlag === 'off') return false
     if (item.appKind === 'TENANT' && item.ownerEnterId !== enterId) return false
     return true
@@ -427,9 +500,9 @@ function pickCatalog(code) {
   const item = catalogRows.value.find((row) => row.appCode === code)
   form.appName = item?.appName || ''
   form.entryPath = `/workbench/ext/${code}`
-  form.targetUrl = YANWEI_LOCAL[code] || form.targetUrl
+  form.targetUrl = yanweiHref(code)
 }
-const visibleCount = computed(() => rows.value.filter((row) => row.hideFlag !== '1').length)
+const visibleCount = computed(() => releasedRows.value.filter((row) => row.hideFlag !== '1').length)
 const seatOver = computed(() => {
   const used = Number(enter.value?.seatUsed)
   const limit = Number(enter.value?.seatLimit)

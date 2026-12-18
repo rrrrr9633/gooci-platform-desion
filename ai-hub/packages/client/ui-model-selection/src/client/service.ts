@@ -39,13 +39,13 @@ export class ModelDirectoryResolver extends Service {
   private readonly catalog: ModelCatalogDirectory
 
   /** Localized composer-block copy; this plugin owns the string it raises. */
-  private readonly blockReason: () => string
+  private readonly blockReason: (empty: boolean) => string
 
   /**
    * @param ctx - owning root context (the service registers itself as `models`).
    * @param config - the bound translator for this plugin's own dictionary.
    */
-  constructor(ctx: Context, config: { blockReason: () => string }) {
+  constructor(ctx: Context, config: { blockReason: (empty: boolean) => string }) {
     super(ctx, 'modelDirectories')
     this.blockReason = config.blockReason
     this.catalog = new ModelCatalogDirectory(ctx)
@@ -90,8 +90,9 @@ export class ModelDirectoryResolver extends Service {
     const conversation = this.ctx.get('conversation')
     if (conversation !== undefined) {
       const publish = (): void => {
-        conversation.blocks.set(sessionId, directory.store.getSnapshot().routable === false
-          ? { reason: this.blockReason() }
+        const state = directory.store.getSnapshot()
+        conversation.blocks.set(sessionId, state.routable === false
+          ? { reason: this.blockReason(state.current === null && state.groups.length === 0) }
           : undefined)
       }
       publish()

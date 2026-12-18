@@ -73,6 +73,8 @@ export const inject = [
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
+  // GOOCI provisions providers centrally. Do not mount credential forms or onboarding.
+  if (typeof document !== 'undefined' && document.querySelector('meta[name="gooci-managed-models"]')) return
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-settings-models: copy dictionaries')
 
   const schema = createSettingsSchemaOperations(ctx.settingsSchema)

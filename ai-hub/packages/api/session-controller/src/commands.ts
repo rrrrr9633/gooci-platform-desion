@@ -370,9 +370,21 @@ export class SessionCommandController {
           )
         }
         using binding = this.ctx.fileUploads.bindPrompt(agent, admission.receiptIds, request.requestId)
-        if (request.mode === 'steer') agent.steer(message)
-        else agent.followup(message)
-        binding.commit()
+        const bind = (agent as typeof agent & {
+          bindTaskSkills?: (id: string, ids: readonly string[]) => () => void
+        }).bindTaskSkills
+        if (request.skillRevisions !== undefined && (!bind || request.mode === 'steer')) {
+          throw new Error('当前任务不支持智能体，请重新发送')
+        }
+        const discard = bind?.(request.requestId, request.skillRevisions ?? [])
+        try {
+          if (request.mode === 'steer') agent.steer(message)
+          else agent.followup(message)
+          binding.commit()
+        } catch (error) {
+          discard?.()
+          throw error
+        }
       } catch (error) {
         if (remoteErrorOf(error) !== undefined) throw error
         if (error instanceof AttachmentError) {

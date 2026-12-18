@@ -9,6 +9,12 @@ const REFRESH_MS = 8_000
 
 /** Absent catalog is the stock GUI. Do not start empty-managed or AI中台 disappears. */
 export function GoociAppFrame(props: AppFrameProps) {
+  // The tenant plugin owns its catalog and permissions; standalone and classic
+  // deployments keep the existing employee catalog negotiation.
+  const tenantCatalog = typeof document !== 'undefined' && (
+    document.querySelector('meta[name="gooci-catalog"][content="tenant"]') !== null
+    || document.documentElement.dataset.goociCatalog === 'tenant'
+  )
   const [catalog, setCatalog] = useState<EmployeeCatalog>({ kind: 'standalone' })
   const [mode, setMode] = useState<'managed' | 'standalone' | 'denied'>()
   useEffect(() => {
@@ -19,6 +25,10 @@ export function GoociAppFrame(props: AppFrameProps) {
     return () => frame.removeAttribute('data-workspace-mode')
   }, [mode])
   useEffect(() => {
+    if (tenantCatalog) {
+      setMode('standalone')
+      return
+    }
     let cancelled = false
     let standalone = false
     let incoming: AbortController | undefined
@@ -57,7 +67,8 @@ export function GoociAppFrame(props: AppFrameProps) {
       document.removeEventListener('visibilitychange', onShow)
       window.clearInterval(timer)
     }
-  }, [])
+  }, [tenantCatalog])
+  if (tenantCatalog) return <AppFrame {...props} managedAccess={false} allowedModuleIds={[]} />
   const managed = catalog.kind === 'managed'
   return <AppFrame {...props} managedAccess={managed} {...(managed ? { allowedModuleIds: catalog.modules } : {})} />
 }

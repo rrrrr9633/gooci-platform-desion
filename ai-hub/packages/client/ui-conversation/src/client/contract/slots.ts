@@ -305,6 +305,8 @@ export interface ComposerBarOwnerProps {
 
 /** Package-private operations injected into the resident composer bar. */
 export interface ComposerBarInjected {
+  /** Session-bound employee file picker. Never expose a free-form host path. */
+  skillWorkspace?: import('../input/skill-workspace.ts').SkillWorkspace
   keyboard: ComposerKeyboard | undefined
   addFiles: ((files: readonly File[]) => string | null) | undefined
   removeAttachment: ((id: DraftAttachmentId) => void) | undefined

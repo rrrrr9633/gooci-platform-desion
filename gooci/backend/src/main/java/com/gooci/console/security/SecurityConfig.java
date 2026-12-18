@@ -55,7 +55,8 @@ public class SecurityConfig {
                         // These service calls authenticate the registered deployment instead of a browser session.
                         .requestMatchers(HttpMethod.POST, "/api/cloud-launch/redeem", "/api/cloud-launch/access",
                                 "/api/cloud-launch/implant", "/api/cloud-launch/offline",
-                                "/api/cloud-launch/custom-requests").permitAll()
+                                "/api/cloud-launch/models", "/api/cloud-launch/model-chat", "/api/cloud-launch/skills",
+                                "/api/cloud-launch/skills/exchange", "/api/cloud-launch/skill-execution", "/api/cloud-launch/custom-requests").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/hub/notice/**").permitAll()
                         .requestMatchers("/ext/**").permitAll()
                         .requestMatchers("/api/**").authenticated()

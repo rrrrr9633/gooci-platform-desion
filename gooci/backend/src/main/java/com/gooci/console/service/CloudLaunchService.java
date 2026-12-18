@@ -78,6 +78,7 @@ public class CloudLaunchService {
 
     private String origin(Zhigu target) {
         if (target.publicOrigin() == null || target.publicOrigin().isBlank()) throw missing();
+        if (registry.local() && "http://127.0.0.1:20010".equals(target.publicOrigin())) return target.publicOrigin();
         return registry.local() ? com.gooci.console.common.LocalInstallOrigin.normalize(target.publicOrigin())
                 : registry.publicOrigin(target.publicOrigin());
     }
@@ -119,6 +120,10 @@ public class CloudLaunchService {
         String userId = LoginUserHolder.getUserId();
         if (LoginUserHolder.ops() || userId == null || userId.isBlank()) throw forbidden();
         boolean isZhigu = ToolAccess.ZHIGU_APP.equals(appCode);
+        // 先按工作台的实时可见性判定，再查部署。未授权请求不得触发本地部署登记。
+        if (isZhigu || com.gooci.console.common.AiFamily.member(appCode)) {
+            tools.require(appCode);
+        }
         var enterprise = jdbc.query("SELECT TS_ENTER_ID FROM TM_SYS_USER WHERE ID = ? AND IS_DELETE = '0'",
                 (rs, row) -> rs.getString(1), userId);
         if (enterprise.size() != 1 || enterprise.getFirst() == null || enterprise.getFirst().isBlank()) throw forbidden();
@@ -127,20 +132,23 @@ public class CloudLaunchService {
         String origin;
         if (isZhigu) {
             var target = zhigu.stream().filter(row -> company.equals(row.enterpriseId())).findFirst()
-                    .orElseThrow(CloudLaunchService::missing);
+                    .orElseThrow(() -> unavailable("智谷 AI 尚未完成企业部署，请联系运营人员配置租户与成员绑定"));
             deploymentId = target.deploymentId();
+            if (!credentialHashes.containsKey(deploymentId)) throw unavailable("智谷 AI 尚未配置部署认证");
             if (!modules(userId, deploymentId).contains(appCode)) throw forbidden();
             origin = origin(target);
         } else {
             var deployment = registry.available() ? registry.find(company) : registry.ensureLocal(company);
-            if (deployment == null || byId(deployment.id()) != null
-                    || (registry.available() ? !credentialHashes.containsKey(deployment.id()) : localCredential.isBlank())
-                    || !access.currentAccountModules(deployment.id()).contains(appCode)) throw forbidden();
+            if (deployment == null || (registry.available() ? !credentialHashes.containsKey(deployment.id()) : localCredential.isBlank()))
+                throw unavailable("经典 AI 中台尚未完成部署认证");
+            if (byId(deployment.id()) != null || !access.currentAccountModules(deployment.id()).contains(appCode)) throw forbidden();
             deploymentId = deployment.id();
             origin = registry.available() ? registry.publicOrigin(deployment.publicOrigin()) : deployment.publicOrigin();
             for (var row : zhigu) if (origin(row).equals(origin)) throw forbidden();
-            if (hubActor != null) hubActor.plant(userId, appCode);
         }
+        // Only the authenticated deployment may supply a redirect, never an OPS text field.
+        if (addresses != null) addresses.requireMatch(company, isZhigu, origin);
+        if (!isZhigu && hubActor != null) hubActor.plant(userId, appCode);
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         String code = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -149,6 +157,34 @@ public class CloudLaunchService {
         jdbc.update("INSERT INTO TR_CLOUD_LAUNCH (CODE_HASH, TM_SYS_USER_ID, DEPLOYMENT_ID, APP_CODE, EXPIRES_AT) VALUES (?, ?, ?, ?, ?)",
                 hash(code), userId, deploymentId, appCode, now + 60_000);
         return new Launch(origin, code);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private AiAddresses addresses;
+
+    private static ResponseStatusException unavailable(String reason) {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, reason);
+    }
+
+    public String boundOrigin(String company, boolean formal) {
+        if (!registry.available() && !registry.local()) throw unavailable("未设置交付模式");
+        if (formal) {
+            var target = zhigu.stream().filter(r -> company.equals(r.enterpriseId())).findFirst()
+                    .orElseThrow(() -> unavailable("未登记智谷部署，请完成独立租户和员工绑定"));
+            if (!credentialHashes.containsKey(target.deploymentId())) throw unavailable("未配置智谷部署认证");
+            String url = origin(target);
+            if (!jdbc.queryForList("SELECT DEPLOYMENT_ID FROM TM_CLOUD_DEPLOYMENT WHERE DEPLOYMENT_ID=? OR PUBLIC_ORIGIN=?",
+                    String.class, target.deploymentId(), url).isEmpty()) throw unavailable("与经典版部署冲突");
+            return url;
+        }
+        var deployment = registry.find(company);
+        if (deployment == null) throw unavailable("未登记经典版部署");
+        if (!registry.acceptsPublication(deployment.id()) || byId(deployment.id()) != null
+                || (registry.local() ? localCredential.isBlank() : !credentialHashes.containsKey(deployment.id())))
+            throw unavailable("经典版部署身份或认证未就绪");
+        String url = registry.local() ? deployment.publicOrigin() : registry.publicOrigin(deployment.publicOrigin());
+        if (zhigu.stream().anyMatch(r -> url.equals(origin(r)))) throw unavailable("与智谷部署冲突");
+        return url;
     }
 
     private Zhigu authenticateTarget(String id, String credential) {
@@ -173,8 +209,26 @@ public class CloudLaunchService {
         if (userId == null || userId.isBlank() || userId.length() > 128) throw forbidden();
         var allowed = modules(userId, deploymentId);
         if (allowed.isEmpty()) throw forbidden();
-        return target == null ? new Access(userId, allowed)
-                : new Access(userId, allowed, target.enterpriseId(), deploymentId);
+        if (target != null) return new Access(userId, allowed, target.enterpriseId(), deploymentId);
+        // This capability is only published in the authenticated, live snapshot. It is not a launchable app.
+        var visible = new java.util.ArrayList<>(allowed);
+        visible.removeIf("PLANT_MANAGEMENT"::equals);
+        if (visible.contains(com.gooci.console.common.AiFamily.HUB) && canDevelop(deploymentId, userId)) {
+            visible.add("PLANT_MANAGEMENT");
+        }
+        return new Access(userId, List.copyOf(visible));
+    }
+
+    // Call only after live deployment and AI_HUB eligibility checks. No role, owner or tenant-wide fallback.
+    boolean canDevelop(String deploymentId, String userId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM gooci_console.tr_ai_developer g
+                    JOIN gooci_console.tm_sys_user u ON u.id=g.user_id AND u.ts_enter_id=g.ts_enter_id
+                    JOIN gooci_console.tm_cloud_deployment d ON d.ts_enter_id=g.ts_enter_id
+                    WHERE d.deployment_id=? AND g.user_id=? AND u.is_delete='0'
+                )
+                """, Boolean.class, deploymentId, userId));
     }
 
     @Transactional

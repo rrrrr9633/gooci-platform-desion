@@ -104,7 +104,10 @@ async function openApp(app) {
       ElMessage.info('工具版本或归属已变更，请刷新后重新打开')
       return await load()
     }
-    if (!await openWorkbenchApp(AI_CODES.has(app.appCode) ? {...app, publicUrl:''} : app)) ElMessage.warning('未能打开工具，请检查入口配置')
+    const isAi = AI_CODES.has(app.appCode)
+    const opened = await openWorkbenchApp(isAi ? { ...app, publicUrl: '' } : app)
+    // AI 交接失败时由启动页提供对应版本的提示，避免再提示一次通用错误。
+    if (!opened && !isAi) ElMessage.warning('未能打开工具，请检查入口配置')
   } catch { ElMessage.error('工具当前不可用，请刷新确认授权') }
   finally { busy.value = '' }
 }

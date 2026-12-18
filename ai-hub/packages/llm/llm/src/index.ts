@@ -38,6 +38,8 @@ import {
 } from './content.ts'
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 
+import { managedModels } from './managed-models.ts'
+export { managedModels }
 export * from './attribution.ts'
 export * from './brand.ts'
 export * from './error.ts'
@@ -343,6 +345,14 @@ export class LlmRuntime extends TypertRemoteService {
 
   constructor(ctx: Context) {
     super(ctx, 'llm')
+    if (managedModels) {
+      const policy = managedModels
+      ctx.effect(() => {
+        const unsubscribe = policy.subscribe(() => this.emitAdaptersUpdated())
+        const timer = setInterval(() => { void policy.refresh() }, 30_000)
+        return () => { clearInterval(timer); unsubscribe() }
+      }, 'llm: refresh enterprise catalog')
+    }
   }
 
   /** Notify topology observers without letting one broken listener veto the commit. */
@@ -470,7 +480,9 @@ export class LlmRuntime extends TypertRemoteService {
    */
   @Remote
   listProviders(): LlmProviderInfo[] {
-    return [...this.adapters.values()].map(({ provider }) => ({ ...provider }))
+    const providers = [...this.adapters.values()].map(({ provider }) => ({ ...provider }))
+    const policy = managedModels
+    return policy ? providers.filter(p => policy.has(p.id)) : providers
   }
 
   /**
@@ -693,7 +705,9 @@ export class LlmRuntime extends TypertRemoteService {
    */
   async listModels(provider: string): Promise<LlmModelInfo[]> {
     const adapter = this.registration(provider).adapter
-    const models = await adapter.listModels(provider)
+    const available = await adapter.listModels(provider)
+    const policy = managedModels
+    const models = policy ? available.filter(m => policy.includes(provider, m.id)) : available
     const seen = new Set<string>()
     return models.map((model) => {
       if (
@@ -742,6 +756,9 @@ export class LlmRuntime extends TypertRemoteService {
     model: string,
     signal?: AbortSignal,
   ): Promise<LlmResolvedModelInfo> {
+    if (managedModels && !managedModels.includes(registration.provider.id, model)) {
+      throw new LlmError('当前模型不可用，请联系管理员', 'MODEL_UNAVAILABLE')
+    }
     const resolved = await registration.adapter.resolveModel(registration.provider.id, model, signal)
     return this.normalizeModelInfo(registration, model, resolved)
   }
