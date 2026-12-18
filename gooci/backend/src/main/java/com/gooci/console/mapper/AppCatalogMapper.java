@@ -19,7 +19,7 @@ public interface AppCatalogMapper extends BaseMapper<AppCatalog> {
 
     @InterceptorIgnore(blockAttack = "true")
     @Select("""
-            SELECT ID, APP_CODE, SHORT_CODE, APP_NAME, APP_KIND, VERSION_TEXT, STATUS_FLAG,
+            SELECT ID, APP_CODE, SHORT_CODE, APP_NAME, APP_KIND, VERSION_TEXT, ENTRY_PATH, STATUS_FLAG,
                    CRT_USR_ID, CRT_USR_NAME, CRT_TIME, UPD_USR_ID, UPD_USR_NAME, UPD_TIME,
                    TS_ENTER_ID, IS_DELETE AS deleted
             FROM TM_APP_CATALOG
@@ -30,7 +30,7 @@ public interface AppCatalogMapper extends BaseMapper<AppCatalog> {
 
     @InterceptorIgnore(blockAttack = "true")
     @Select("""
-            SELECT ID, APP_CODE, SHORT_CODE, APP_NAME, APP_KIND, VERSION_TEXT, STATUS_FLAG,
+            SELECT ID, APP_CODE, SHORT_CODE, APP_NAME, APP_KIND, VERSION_TEXT, ENTRY_PATH, STATUS_FLAG,
                    CRT_USR_ID, CRT_USR_NAME, CRT_TIME, UPD_USR_ID, UPD_USR_NAME, UPD_TIME,
                    TS_ENTER_ID, IS_DELETE AS deleted
             FROM TM_APP_CATALOG

@@ -13,15 +13,20 @@ import static com.gooci.console.service.SkillLibrary.require;
 @Service
 final class ExchangeBusiness {
     private final JdbcTemplate db;
-    ExchangeBusiness(JdbcTemplate db) { this.db=db; }
+    private final RegisteredActions actions;
+    ExchangeBusiness(JdbcTemplate db, RegisteredActions actions) {
+        this.db = db;
+        this.actions = actions;
+    }
     private static final String DENIED="目标不存在或无操作权限";
 
-    Object query(ToolAccess.Actor a,String op,JsonNode params) {
+    Object query(ToolAccess.Actor a,String op,JsonNode params,String deployment,boolean write) {
         fields(params,"limit");
         JsonNode limit=params.path("limit");
         int count=limit.isMissingNode()?10:limit.isInt()?limit.intValue():0;
         require(count>=1 && count<=50,"limit 必须在 1 至 50 之间");
         var items=switch(op) {
+            case "app.actions" -> actions.list(a, deployment, write, count);
             case "todo.pending" -> db.queryForList("""
                 SELECT id,app_code AS "appCode",task_type AS "taskType",content,crt_time AS "createdAt"
                 FROM gooci_console.tm_todo WHERE ts_enter_id=? AND tm_sys_user_id=? AND is_delete='0'

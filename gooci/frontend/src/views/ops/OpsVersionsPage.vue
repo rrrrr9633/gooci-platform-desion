@@ -3,11 +3,11 @@
     <header class="pagehead">
       <div>
         <h2>应用与版本</h2>
-        <p class="sub">平台应用和客户自研应用放在同一张表里，靠<b>「类型」</b>那列区分。客户自研不会进平台发版流程，但平台必须看得见。</p>
+        <p class="sub">在目录中登记应用、维护版本和 AI 接口。租户开通、服务地址和员工授权需单独配置。</p>
       </div>
       <div class="right">
         <el-button size="small" type="primary" @click="openCore">＋ 新建平台应用</el-button>
-        <el-button size="small" @click="openTenant">上传制品注册</el-button>
+        <el-button size="small" @click="openTenant">登记客户自研应用</el-button>
       </div>
     </header>
     <div class="kpis">
@@ -31,13 +31,13 @@
     <div class="card">
       <div class="ch">
         <h3>应用清单</h3>
-        <span class="note">客户自研应用的应用码带租户前缀保证全局唯一，这里显示短码</span>
+        <span class="note">客户自研应用显示短码，工作台入口使用带租户前缀的全局应用码。接口数包含已停用的登记项。</span>
       </div>
-      <div class="cb">
+      <div class="cb" style="overflow-x:auto">
         <table>
           <thead>
             <tr>
-              <th style="width:150px">应用名称</th>
+              <th style="width:205px">应用名称 / 默认入口</th>
               <th style="width:100px">应用码</th>
               <th style="width:118px">类型</th>
               <th style="width:84px">最新版本</th>
@@ -45,16 +45,17 @@
               <th>资源数</th>
               <th style="width:96px">已开通租户</th>
               <th style="width:100px">注册时间</th>
-              <th style="width:176px">操作</th>
+              <th style="width:226px">操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="!rows.length">
-              <td colspan="9" class="empty">暂无应用。开通记录会进目录；客户自研用右上角登记。</td>
+              <td colspan="9" class="empty">暂无应用。可新建平台应用或登记客户自研应用。</td>
             </tr>
             <tr v-for="row in rows" :key="row.appCode">
               <td>
                 <b>{{ row.appName }}</b>
+                <div class="note" style="overflow-wrap:anywhere;white-space:normal">{{ row.entryPath || `/workbench/ext/${row.appCode}` }}</div>
                 <div v-if="row.ownerEnterName" class="owner">归属：{{ row.ownerEnterName }}</div>
               </td>
               <td class="note">{{ row.shortCode || row.appCode }}</td>
@@ -69,8 +70,8 @@
               <td class="num">{{ row.openEnterCount ?? 0 }}</td>
               <td class="note">{{ row.registeredDate || '—' }}</td>
               <td class="acts">
-                <button v-if="row.appKind === 'TENANT'" class="btn" type="button" @click="openVersion(row)">版本</button>
-                <button v-else class="btn" type="button" @click="openMaintain(row)">维护</button>
+                <button class="btn" type="button" @click="openMaintain(row)">维护</button>
+                <button class="btn" type="button" @click="openActions(row)">AI 接口</button>
                 <button class="btn danger" type="button" :disabled="retiring === row.appCode" @click="retire(row)">废弃删除</button>
               </td>
             </tr>
@@ -78,100 +79,90 @@
         </table>
       </div>
     </div>
-    <p class="banner info"><b>两条不同的路</b>：自研（CORE）走上架/灰度/下架，租户跟着升级；<b>客户自研不走上架流程</b>——它由租户自己生成、自己改，平台只做「看得见 + 能停用」。<b>普通下架/停用</b>只改目录状态，已开通租户仍可用。<b>废弃删除</b>按全局应用码把所有已开通租户用户一起下架，应用码不能再用。</p>
+    <p class="banner info">登记不会开通应用或授予权限。下架或停用后，AI 不再显示登记项，已开通的工作台入口仍可用。废弃删除会移除所有租户的开通和授权记录，应用码不可复用。</p>
 
-    <el-dialog v-model="coreOpen" title="新建平台应用" width="480px" :close-on-click-modal="false">
-      <p class="ops-lead">写入平台目录，不自动给租户开通。默认草稿，走上架后再给租户升级。</p>
-      <el-form label-width="92px">
-        <el-form-item label="应用码" required>
-          <el-input v-model="coreForm.appCode" placeholder="例如 WMS" />
-        </el-form-item>
-        <el-form-item label="应用名称" required>
-          <el-input v-model="coreForm.appName" />
-        </el-form-item>
-        <el-form-item label="版本">
-          <el-input v-model="coreForm.versionText" placeholder="可空" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="coreOpen = false">取消</el-button>
-        <el-button type="primary" :loading="acting" @click="submitCore">写入目录</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="tenantOpen" title="上传制品注册" width="480px" :close-on-click-modal="false">
-      <p class="ops-lead">只让平台看见客户自研应用。不走进上架/灰度/发版。制品文件本轮不入库。</p>
-      <el-form label-width="92px">
-        <el-form-item label="归属租户" required>
-          <el-select v-model="tenantForm.enterId" filterable placeholder="选择租户">
+    <el-dialog v-model="appOpen" :title="appTitle" width="min(500px, 94vw)" :close-on-click-modal="false">
+      <el-form label-width="92px" :disabled="acting" @submit.prevent="submitApp">
+        <el-form-item v-if="mode === 'tenant'" label="归属租户" required>
+          <el-select v-model="appForm.enterId" filterable placeholder="选择租户">
             <el-option v-for="item in enters" :key="item.id" :label="`${item.enterName}（${item.enterCode || item.id}）`" :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="短码" required>
-          <el-input v-model="tenantForm.shortCode" placeholder="列表显示短码，全局会加租户前缀" />
+        <el-form-item v-if="mode === 'tenant'" label="短码" required>
+          <el-input v-model.trim="appForm.shortCode" maxlength="40" placeholder="全局应用码自动加租户前缀" />
         </el-form-item>
-        <el-form-item label="应用名称" required>
-          <el-input v-model="tenantForm.appName" />
+        <el-form-item v-else label="应用码" required>
+          <el-input v-model.trim="appForm.appCode" :disabled="mode === 'edit'" maxlength="40" placeholder="例如 WMS" />
         </el-form-item>
-        <el-form-item label="版本">
-          <el-input v-model="tenantForm.versionText" placeholder="租户当前版本" />
+        <el-form-item label="应用名称" required><el-input v-model.trim="appForm.appName" maxlength="80" /></el-form-item>
+        <el-form-item label="版本"><el-input v-model.trim="appForm.versionText" maxlength="40" /></el-form-item>
+        <el-form-item label="工作台入口">
+          <el-input v-model="appForm.entryPath" maxlength="200" :placeholder="entryHint" />
+          <span class="note">留空使用默认入口。仅用于后续开通，不改已有租户配置。</span>
         </el-form-item>
-        <el-form-item label="可见状态">
-          <el-select v-model="tenantForm.statusFlag">
+        <el-form-item v-if="mode !== 'core'" label="状态">
+          <el-select v-model="appForm.statusFlag">
+            <el-option v-if="!tenantApp" label="草稿" value="draft" />
             <el-option label="已上架" value="listed" />
             <el-option label="灰度" value="gray" />
-            <el-option label="停用" value="off" />
+            <el-option :label="tenantApp ? '停用' : '下架'" value="off" />
           </el-select>
         </el-form-item>
+        <p v-else class="ops-lead">新建平台应用保存为草稿。上架后可在租户详情中单独开通。</p>
       </el-form>
       <template #footer>
-        <el-button @click="tenantOpen = false">取消</el-button>
-        <el-button type="primary" :loading="acting" @click="submitTenant">登记</el-button>
+        <el-button :disabled="acting" @click="appOpen = false">取消</el-button>
+        <el-button type="primary" :loading="acting" @click="submitApp">保存</el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="maintainOpen" title="维护平台应用" width="480px" :close-on-click-modal="false">
-      <el-form label-width="92px">
-        <el-form-item label="应用码"><span>{{ editForm.appCode }}</span></el-form-item>
-        <el-form-item label="名称" required>
-          <el-input v-model="editForm.appName" />
-        </el-form-item>
-        <el-form-item label="版本">
-          <el-input v-model="editForm.versionText" />
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="editForm.statusFlag">
-            <el-option label="草稿" value="draft" />
-            <el-option label="已上架" value="listed" />
-            <el-option label="灰度" value="gray" />
-            <el-option label="下架" value="off" />
+    <el-dialog v-model="actionsOpen" title="AI 接口" width="min(800px, 96vw)" :close-on-click-modal="false"
+      :show-close="!saving" :close-on-press-escape="!saving" @close="requestId++">
+      <p class="ops-lead">{{ selected.appName }} · {{ selected.appCode }}　{{ statusText(selected) }}</p>
+      <el-form label-width="88px" @submit.prevent>
+        <el-form-item label="所属租户" required>
+          <el-select v-model="enterId" filterable :disabled="selected.appKind === 'TENANT' || saving" @change="loadActions">
+            <el-option v-for="item in actionTenants" :key="item.id" :label="`${item.enterName}（${item.enterCode || item.id}）`" :value="item.id" />
           </el-select>
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="maintainOpen = false">取消</el-button>
-        <el-button type="primary" :loading="acting" @click="submitEdit">保存</el-button>
+      <p class="note">登记不会发出请求，也不会授予权限。启用后，只有可信部署的 gooci.action.v1 契约与应用版本、动作修订号及接口配置一致，且员工有功能和数据权限时才可执行。写入由员工核对参数后单独确认。</p>
+      <p v-if="!enterId">请先选择租户。</p>
+      <p v-else-if="loading" role="status">正在读取接口…</p>
+      <p v-else-if="!loaded" role="alert">无法读取接口。<el-button @click="loadActions">重试</el-button></p>
+      <template v-else>
+        <el-table :data="actions" row-key="actionCode" max-height="225" empty-text="该租户尚未登记接口" size="small">
+          <el-table-column prop="actionCode" label="动作编号" min-width="120" />
+          <el-table-column prop="revision" label="修订号" width="74" />
+          <el-table-column label="类型 / 方法" width="120"><template #default="{ row }">{{ row.actionType === 'query' ? '查询' : '提案' }} · {{ row.httpMethod }}</template></el-table-column>
+          <el-table-column prop="relativePath" label="相对路径" min-width="140" />
+          <el-table-column prop="permission" label="权限" min-width="110" />
+          <el-table-column label="状态" width="66"><template #default="{ row }">{{ row.enabled ? '启用' : '停用' }}</template></el-table-column>
+          <el-table-column label="操作" width="108" fixed="right"><template #default="{ row }">
+            <el-button link type="primary" :disabled="saving" @click="editAction(row)">编辑</el-button>
+            <el-button link :disabled="saving" @click="saveAction({ ...row, enabled: !row.enabled })">{{ row.enabled ? '停用' : '启用' }}</el-button>
+          </template></el-table-column>
+        </el-table>
+        <el-divider content-position="left">{{ action.revision ? '编辑接口' : '登记接口' }}</el-divider>
+        <el-form label-width="88px" :disabled="saving" @submit.prevent="saveAction(action)">
+          <el-form-item label="动作编号" required><el-input v-model="action.actionCode" :disabled="!!action.revision" maxlength="64" placeholder="如 stock.list" /></el-form-item>
+          <el-form-item label="类型" required>
+            <el-radio-group v-model="action.actionType" @change="action.httpMethod = action.actionType === 'query' ? 'GET' : 'POST'">
+              <el-radio value="query" label="query">查询</el-radio><el-radio value="propose" label="propose">写入提案</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="HTTP 方法" required>
+            <el-select v-model="action.httpMethod"><el-option v-for="method in methods" :key="method" :value="method" :label="method" /></el-select>
+          </el-form-item>
+          <el-form-item label="相对路径" required><el-input v-model="action.relativePath" maxlength="200" placeholder="启用须使用 /api/mod/actions/stock/list 这类路径，不含主机或参数" /></el-form-item>
+          <el-form-item label="权限" required><el-input v-model="action.permission" maxlength="105" placeholder="ADMIN 或 FUNC:功能角色名" /></el-form-item>
+          <el-form-item label="启用"><el-switch v-model="action.enabled" /></el-form-item>
+        </el-form>
       </template>
-    </el-dialog>
-
-    <el-dialog v-model="versionOpen" title="客户自研版本" width="480px" :close-on-click-modal="false">
-      <p class="ops-lead">{{ editForm.appName }} 由租户自己改。平台只记当前版本，并可停用。</p>
-      <el-form label-width="92px">
-        <el-form-item label="短码"><span>{{ editForm.shortCode }}</span></el-form-item>
-        <el-form-item label="当前版本">
-          <el-input v-model="editForm.versionText" />
-        </el-form-item>
-        <el-form-item label="可见状态">
-          <el-select v-model="editForm.statusFlag">
-            <el-option label="已上架" value="listed" />
-            <el-option label="灰度" value="gray" />
-            <el-option label="停用" value="off" />
-          </el-select>
-        </el-form-item>
-      </el-form>
       <template #footer>
-        <el-button @click="versionOpen = false">取消</el-button>
-        <el-button type="primary" :loading="acting" @click="submitEdit">保存</el-button>
+        <el-button :disabled="saving" @click="actionsOpen = false">关闭</el-button>
+        <el-button v-if="loaded && action.revision" :disabled="saving" @click="editAction()">取消编辑</el-button>
+        <el-button v-if="loaded" type="primary" :loading="saving" @click="saveAction(action)">{{ action.revision ? '保存修改' : '登记接口' }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -187,16 +178,20 @@ const enters = ref([])
 const coverEnterCount = ref(0)
 const acting = ref(false)
 const retiring = ref('')
-const coreOpen = ref(false)
-const tenantOpen = ref(false)
-const maintainOpen = ref(false)
-const versionOpen = ref(false)
-const coreForm = reactive({ appCode: '', appName: '', versionText: '' })
-const tenantForm = reactive({ enterId: '', shortCode: '', appName: '', versionText: '', statusFlag: 'listed' })
-const editForm = reactive({ appCode: '', shortCode: '', appName: '', versionText: '', statusFlag: 'listed' })
-
-const coreCount = computed(() => rows.value.filter((row) => row.appKind !== 'TENANT').length)
-const tenantCount = computed(() => rows.value.filter((row) => row.appKind === 'TENANT').length)
+const mode = ref('core')
+const appOpen = ref(false)
+const appTitle = computed(() => ({ core: '新建平台应用', tenant: '登记客户自研应用', edit: '维护应用' })[mode.value])
+const tenantApp = ref(false)
+const appForm = ref({})
+const entryHint = computed(() => {
+  const form = appForm.value
+  const tenant = enters.value.find(item => item.id === form.enterId)
+  const prefix = tenant?.enterCode || tenant?.id?.replaceAll('-', '').slice(0, 8)
+  const code = mode.value === 'tenant' && prefix && form.shortCode ? `${prefix}_${form.shortCode}` : form.appCode
+  return `/workbench/ext/${code || '全局应用码'}`
+})
+const coreCount = computed(() => rows.value.filter(row => row.appKind !== 'TENANT').length)
+const tenantCount = computed(() => rows.value.length - coreCount.value)
 
 function statusText(row) {
   const flag = row?.statusFlag
@@ -211,79 +206,105 @@ function applyBoard(board) {
   rows.value = board?.rows || []
   coverEnterCount.value = board?.coverEnterCount || 0
 }
-
 async function load() {
   applyBoard(await opsHttp.get('/catalog'))
 }
-
 onMounted(async () => {
-  try {
-    await load()
-  } catch { /* 拦截器已提示 */ }
-  try {
-    enters.value = await opsHttp.get('/enters')
-  } catch { /* 登记时再试 */ }
+  try { await load() } catch { /* 拦截器已提示 */ }
+  try { enters.value = await opsHttp.get('/enters') } catch { /* 拦截器已提示 */ }
 })
 
-function openCore() {
-  coreForm.appCode = ''
-  coreForm.appName = ''
-  coreForm.versionText = ''
-  coreOpen.value = true
+function openCore() { showApp('core') }
+function openTenant() { showApp('tenant') }
+function openMaintain(row) { showApp('edit', row) }
+function showApp(kind, row = {}) {
+  if (acting.value) return
+  mode.value = kind
+  tenantApp.value = kind === 'tenant' || row.appKind === 'TENANT'
+  appForm.value = {
+    appName: row.appName || '', versionText: row.versionText || '', entryPath: row.entryPath || '',
+    ...(kind === 'tenant' ? { enterId: '', shortCode: '' } : { appCode: row.appCode || '' }),
+    ...(kind === 'core' ? {} : { statusFlag: row.statusFlag || 'listed' })
+  }
+  appOpen.value = true
 }
-function openTenant() {
-  tenantForm.enterId = ''
-  tenantForm.shortCode = ''
-  tenantForm.appName = ''
-  tenantForm.versionText = ''
-  tenantForm.statusFlag = 'listed'
-  tenantOpen.value = true
-}
-function fillEdit(row) {
-  editForm.appCode = row.appCode
-  editForm.shortCode = row.shortCode
-  editForm.appName = row.appName
-  editForm.versionText = row.versionText || ''
-  editForm.statusFlag = row.statusFlag || 'listed'
-}
-function openMaintain(row) {
-  fillEdit(row)
-  maintainOpen.value = true
-}
-function openVersion(row) {
-  fillEdit(row)
-  versionOpen.value = true
+async function submitApp() {
+  if (acting.value) return
+  const form = { ...appForm.value }
+  if (!form.appName || !(form.appCode || (form.enterId && form.shortCode))) {
+    return ElMessage.warning('请填写应用名称、编号及归属租户（客户自研）')
+  }
+  acting.value = true
+  try {
+    const url = mode.value === 'edit' ? '/catalog' : `/catalog/${mode.value}`
+    applyBoard(await opsHttp.post(url, form))
+    appOpen.value = false
+    ElMessage.success('应用目录已保存')
+  } catch { /* 拦截器已提示 */ } finally { acting.value = false }
 }
 
-async function submitCore() {
-  acting.value = true
-  try {
-    applyBoard(await opsHttp.post('/catalog/core', { ...coreForm }))
-    coreOpen.value = false
-    ElMessage.success('已写入平台目录')
-  } catch { /* 拦截器已提示 */ } finally { acting.value = false }
+const actionsOpen = ref(false)
+const selected = ref({})
+const enterId = ref('')
+const actionTenants = computed(() => selected.value.appKind === 'TENANT'
+  ? enters.value.filter(item => item.id === selected.value.ownerEnterId) : enters.value)
+const actions = ref([])
+const action = ref({})
+const loaded = ref(false)
+const loading = ref(false)
+const saving = ref(false)
+const methods = computed(() => action.value.actionType === 'query' ? ['GET'] : ['POST', 'PUT', 'PATCH', 'DELETE'])
+let requestId = 0
+function editAction(row) {
+  action.value = row ? { ...row } : {
+    actionCode: '', actionType: 'query', httpMethod: 'GET', relativePath: '', permission: '', enabled: false, revision: 0
+  }
 }
-async function submitTenant() {
-  acting.value = true
-  try {
-    applyBoard(await opsHttp.post('/catalog/tenant', { ...tenantForm }))
-    tenantOpen.value = false
-    ElMessage.success('已登记，不走上架流程')
-  } catch { /* 拦截器已提示 */ } finally { acting.value = false }
+function openActions(row) {
+  selected.value = row
+  enterId.value = row.appKind === 'TENANT' ? row.ownerEnterId : ''
+  actionsOpen.value = true
+  loadActions()
 }
-async function submitEdit() {
-  acting.value = true
+async function loadActions() {
+  const id = ++requestId
+  actions.value = []
+  loaded.value = false
+  loading.value = false
+  editAction()
+  if (!enterId.value) return
+  loading.value = true
   try {
-    applyBoard(await opsHttp.post('/catalog', {
-      appCode: editForm.appCode,
-      appName: editForm.appName,
-      versionText: editForm.versionText,
-      statusFlag: editForm.statusFlag
-    }))
-    maintainOpen.value = false
-    versionOpen.value = false
-    ElMessage.success('已保存')
-  } catch { /* 拦截器已提示 */ } finally { acting.value = false }
+    const params = { enterId: enterId.value, appCode: selected.value.appCode }
+    const result = await opsHttp.get('/catalog/actions', { params })
+    if (id !== requestId) return
+    actions.value = result
+    loaded.value = true
+  } catch { /* 保持不可编辑，允许重试 */ } finally {
+    if (id === requestId) loading.value = false
+  }
+}
+async function saveAction(row) {
+  if (!loaded.value || saving.value || !enterId.value) return
+  if (!/^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/.test(row.actionCode)) {
+    return ElMessage.warning('动作编号须以字母开头，可用字母、数字、下划线、短横线和分段点号')
+  }
+  if (!/^(\/[A-Za-z0-9_-]+)+$/.test(row.relativePath)) return ElMessage.warning('请输入不含主机、参数或编码的安全相对路径')
+  if (row.enabled && !/^\/api\/mod\/actions(\/[A-Za-z0-9_-]+)+$/.test(row.relativePath)) {
+    return ElMessage.warning('启用前请将路径改为 /api/mod/actions/ 下的业务接口，例如 /api/mod/actions/stock/list')
+  }
+  if (!/^(ADMIN|FUNC:[\p{L}\p{N}_（）() -]{1,100})$/u.test(row.permission) || row.permission !== row.permission.trimEnd()) {
+    return ElMessage.warning('权限须为 ADMIN 或 FUNC:功能角色名')
+  }
+  saving.value = true
+  try {
+    actions.value = await opsHttp.post('/catalog/actions', {
+      ...row, appCode: selected.value.appCode, enterId: enterId.value
+    })
+    if (action.value.actionCode === row.actionCode) editAction()
+    ElMessage.success(row.enabled ? '登记项已启用，未增加授权' : '已保存为停用状态')
+    if (!row.revision) await load()
+  } catch { /* 拦截器已提示 */ } finally { saving.value = false }
 }
 async function retire(row) {
   if (!row?.appCode || retiring.value) return

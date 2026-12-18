@@ -15,8 +15,60 @@ final class ExchangeProposals {
     private final JdbcTemplate db;
     private final ExchangeBusiness business;
     private final ExchangeGuard guard;
-    ExchangeProposals(JdbcTemplate db, ExchangeBusiness business, ExchangeGuard guard) {
-        this.db=db; this.business=business; this.guard=guard;
+    private final RegisteredActions actions;
+    private final ActionTransport transport;
+    ExchangeProposals(JdbcTemplate db, ExchangeBusiness business, ExchangeGuard guard, RegisteredActions actions, ActionTransport transport) {
+        this.db=db; this.business=business; this.guard=guard; this.actions=actions; this.transport=transport;
+    }
+
+    // guard.member(...,true) serializes reservations per employee, across nodes.
+    private void reserve(Scope scope,String channel,UUID id,String label) {
+        require(db.queryForObject("""
+            SELECT count(*) FROM gooci_console.tr_ai_exchange_audit
+            WHERE enterprise_id=? AND user_id=? AND action='app.reserve'
+              AND occurred_at>clock_timestamp()-interval '1 minute'
+            """,Integer.class,scope.owner().tenant(),scope.owner().user())<20,"应用动作过于频繁");
+        guard.audit(scope,channel,"app.reserve",id,label,"ok");
+    }
+
+    record Dispatch(Scope scope,UUID id,Change snapshot) {}
+
+    Dispatch query(Scope s,ToolAccess.Actor actor,JsonNode params) {
+        var call=actions.resolve(s,actor,params,false);
+        UUID id=UUID.randomUUID();
+        reserve(s,"model",id,call.label());
+        return new Dispatch(s,id,call.plan());
+    }
+
+    private RegisteredActions.Call verify(Scope s,ToolAccess.Actor actor,Change snapshot,boolean write) {
+        var call=actions.resolve(s,actor,snapshot.after(),write);
+        require(call.plan().equals(snapshot),"登记版本、授权或写入内容已改变");
+        return call;
+    }
+
+    // A Dispatch can only come from the successful commit of a reservation, never a status lookup.
+    Object dispatch(Dispatch dispatch,boolean write) {
+        Scope s=dispatch.scope();
+        var actor=guard.member(s.owner(),true);
+        if(!write) guard.active(s,true);
+        var grants=guard.grants(s,true);
+        require(grants.query() && (!write || grants.write()),"智能体授权已变化");
+        guard.dataEnabled();
+        var call=verify(s,actor,dispatch.snapshot(),write);
+        if(write) require(!db.queryForList("""
+            SELECT 1 FROM gooci_console.tr_ai_exchange_proposal WHERE id=? AND enterprise_id=? AND user_id=?
+              AND task_id=? AND revision_id=? AND operation='app.propose' AND state='unknown'
+              AND expires_at>clock_timestamp() FOR UPDATE
+            """,dispatch.id(),s.owner().tenant(),s.owner().user(),s.task(),s.version()).isEmpty(),"提案已失效");
+        var result=transport.invoke(s,call,dispatch.id());
+        if(write) require(db.update("""
+            UPDATE gooci_console.tr_ai_exchange_proposal SET state='confirmed',decided_at=clock_timestamp()
+            WHERE id=? AND state='unknown'
+            """,dispatch.id())==1,"写入回执未保存");
+        else guard.active(s,false);
+        guard.member(s.owner(),false);
+        guard.audit(s,write?"user":"model",write?"confirm":"query",dispatch.id(),call.label(),"ok");
+        return result;
     }
     record Proposal(UUID id,UUID taskId,UUID versionId,String operation,String targetId,JsonNode before,
                     JsonNode after,String state,String expiresAt) {}
@@ -38,7 +90,8 @@ final class ExchangeProposals {
 
     Object propose(Scope s,ToolAccess.Actor actor,String op,JsonNode params) {
         Owner o=s.owner();
-        Change c=business.plan(actor,op,params);
+        var call=RegisteredActions.WRITE.equals(op)?actions.resolve(s,actor,params,true):null;
+        Change c=call==null?business.plan(actor,op,params):call.plan();
         require(db.queryForObject("""
             SELECT count(*) FROM gooci_console.tr_ai_exchange_proposal WHERE enterprise_id=? AND user_id=?
             AND state='pending' AND expires_at>clock_timestamp()
@@ -50,13 +103,14 @@ final class ExchangeProposals {
             """+COLS,READ,o.tenant(),o.user(),s.task(),s.version(),op,c.id(),c.version(),json(c.before()),json(c.after()));
         require(rows.size()==1,"已有相同目标提案，禁止重复操作");
         var proposal=rows.getFirst().view();
+        if(call!=null) reserve(s,"model",proposal.id(),call.label());
         guard.audit(s,"model","propose",proposal.id(),op,"ok");
         return proposal;
     }
     Object pending(Owner o,ToolAccess.Actor actor) {
         guard.dataEnabled();
         var rows=db.query(OWNED+"""
-            AND (p.operation='inbox.markRead' OR (p.operation='device.rename' AND ?))
+            AND (p.operation IN ('inbox.markRead','app.propose') OR (p.operation='device.rename' AND ?))
             AND p.revision_id=ANY(t.revisions) AND EXISTS(
                 SELECT 1 FROM gooci_console.available_ai_skills(?,?) a
                 JOIN gooci_console.tr_ai_skill_review d ON d.revision_id=a.revision_id
@@ -64,7 +118,17 @@ final class ExchangeProposals {
                   AND d.approved AND d.allow_write AND d.allow_query)
             ORDER BY p.created_at DESC,p.id LIMIT 32
             """,READ,o.deployment(),o.tenant(),o.user(),o.session(),actor.admin(),o.tenant(),o.user());
-        return Map.of("items",rows.stream().map(Stored::view).toList());
+        var visible=new ArrayList<Proposal>();
+        for(var row:rows) {
+            var p=row.view();
+            if(RegisteredActions.WRITE.equals(p.operation())) {
+                try {
+                    verify(new Scope(o,p.taskId(),p.versionId()),actor,new Change(p.targetId(),row.version(),p.before(),p.after()),true);
+                } catch(com.gooci.console.common.BusinessException revoked) {continue;}
+            }
+            visible.add(p);
+        }
+        return Map.of("items",visible);
     }
 
     Object decide(Owner o,ToolAccess.Actor actor,UUID id,String action) {
@@ -78,6 +142,16 @@ final class ExchangeProposals {
             var grants=guard.grants(original,true);
             require(grants.query() && grants.write(),"版本未授权业务写入");
             guard.dataEnabled();
+            if(RegisteredActions.WRITE.equals(p.operation())) {
+                var snapshot=new Change(p.targetId(),row.version(),p.before(),p.after());
+                var call=verify(original,actor,snapshot,true);
+                reserve(original,"user",id,call.label());
+                require(db.update("""
+                    UPDATE gooci_console.tr_ai_exchange_proposal SET state='unknown',decided_at=clock_timestamp()
+                    WHERE id=? AND state='pending' AND expires_at>clock_timestamp()
+                    """,id)==1,"提案已失效");
+                return new Dispatch(original,id,snapshot);
+            }
             business.apply(actor,p.operation(),new Change(p.targetId(),row.version(),p.before(),p.after()));
             guard.member(o,false);
         }

@@ -23,6 +23,8 @@ public class OpsCatalogRowView {
 
     private String versionText;
 
+    private String entryPath;
+
     private String statusFlag;
 
     private String ownerEnterId;

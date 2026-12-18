@@ -499,7 +499,7 @@ function catalogLabel(item) {
 function pickCatalog(code) {
   const item = catalogRows.value.find((row) => row.appCode === code)
   form.appName = item?.appName || ''
-  form.entryPath = `/workbench/ext/${code}`
+  form.entryPath = item?.entryPath || `/workbench/ext/${code}`
   form.targetUrl = yanweiHref(code)
 }
 const visibleCount = computed(() => releasedRows.value.filter((row) => row.hideFlag !== '1').length)

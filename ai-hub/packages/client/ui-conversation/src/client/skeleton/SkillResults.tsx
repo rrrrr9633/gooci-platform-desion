@@ -95,13 +95,27 @@ export function SkillResults({ session, running }: { session: string; running: b
   function decide(proposal: Proposal, action: 'confirm' | 'cancel') {
     const { id, operation, targetId } = proposal
     void run(async signal => {
+      const appWrite = operation === 'app.propose' && action === 'confirm'
+      const uncertain = `提案 ${id} 的写入结果不明。请联系管理员核对业务记录，不要重复提交。`
       const result = await exchange<{ id: string; state: string }>(session, { action, payload: { id } }, signal)
+        .catch(error => {
+          if (appWrite && !signal.aborted) {
+            setPending(rows => rows.filter(item => item.id !== id))
+            throw new Error(uncertain)
+          }
+          throw error
+        })
       signal.throwIfAborted()
+      if (appWrite && (result.id !== id || result.state !== 'confirmed')) {
+        setPending(rows => rows.filter(item => item.id !== id))
+        setStatus(uncertain)
+        return
+      }
       if (result.id !== id || result.state !== (action === 'confirm' ? 'confirmed' : 'cancelled')) {
         throw new Error('未能核实写入状态，请刷新后核对。')
       }
       setPending(rows => rows.filter(item => item.id !== id))
-      setStatus(`${operation} · ${targetId}：${result.state === 'confirmed' ? '已确认写入' : '已取消'}`)
+      setStatus(`${operation} · ${appWrite ? id : targetId}：${result.state === 'confirmed' ? '已确认写入' : '已取消'}`)
     }, true)
   }
   return <section aria-label="本会话成果与业务写入">
@@ -112,13 +126,16 @@ export function SkillResults({ session, running }: { session: string; running: b
       <h3>待确认的业务写入</h3>
       {!loading && !pending.length && !errors.length && <p>没有待确认的写入。</p>}
       {pending.map(p => <article key={p.id}>
-        <strong>{p.operation} · 目标 {p.targetId}</strong>
+        <strong>{p.operation === 'app.propose' ? `应用写入 · 提案 ${p.id}` : `${p.operation} · 目标 ${p.targetId}`}</strong>
         <p>待确认 · {new Date(p.expiresAt).toLocaleString()} 到期</p>
         {scope(p)}
-        <div className={css.diff}>
+        {p.operation === 'app.propose' ? <div>
+          <p>请核对应用、动作、版本、方法和实际参数（args）。确认后将向业务包提交一次。</p>
+          <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(p.after, null, 2)}</pre>
+        </div> : <div className={css.diff}>
           <div>写入前<pre>{JSON.stringify(p.before, null, 2)}</pre></div>
           <div>写入后<pre>{JSON.stringify(p.after, null, 2)}</pre></div>
-        </div>
+        </div>}
         {p.state === 'pending' && <footer>
           <button type="button" onClick={() => decide(p, 'cancel')}>取消写入</button>
           <button type="button" onClick={() => decide(p, 'confirm')}>确认写入</button>

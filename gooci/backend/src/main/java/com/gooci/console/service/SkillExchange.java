@@ -46,7 +46,9 @@ public class SkillExchange {
         try {
             require((channel.equals("user") && USER.contains(action)) || (channel.equals("model") && MODEL.contains(action)),
                     "通道或操作无效");
-            return tx.execute(status->{
+            // Even if a caller supplies an ambient transaction, a dispatch must never run before commit.
+            require(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive(),"交换事务边界无效");
+            Object prepared=tx.execute(status->{
                 if(action.equals("finish")) {
                     fields(payload); guard.finish(s); return Map.of("finished",true);
                 }
@@ -58,6 +60,17 @@ public class SkillExchange {
                 guard.member(owner,false);
                 return result;
             });
+            if(!(prepared instanceof ExchangeProposals.Dispatch dispatch)) return prepared;
+            boolean write=action.equals("confirm");
+            try {
+                require(tenant.equals(models.catalog(deployment,user,credential).enterpriseId()),"企业身份已变化");
+                return tx.execute(status->proposals.dispatch(dispatch,write));
+            } catch(RuntimeException failed) {
+                tx.executeWithoutResult(t->guard.audit(dispatch.scope(),channel,write?"app.unknown":"app.failed",
+                        dispatch.id(),write?RegisteredActions.WRITE:RegisteredActions.READ,"denied"));
+                if(write) return Map.of("id",dispatch.id(),"state","unknown");
+                throw new BusinessException("应用查询未完成");
+            }
         } catch(RuntimeException failure) {
             // Separate transaction after rollback. Do not record untrusted strings or payloads.
             String label=USER.contains(action)||MODEL.contains(action)?action:"unknown";
@@ -107,7 +120,8 @@ public class SkillExchange {
                     require(g.write(),"未授权业务提案");
                     yield proposals.propose(s,actor,op,params);
                 }
-                var data=business.query(actor,op,params);
+                if(RegisteredActions.READ.equals(op)) yield proposals.query(s,actor,params);
+                var data=business.query(actor,op,params,s.owner().deployment(),g.write());
                 guard.audit(s,"model",action,null,op,"ok");
                 yield data;
             }

@@ -151,6 +151,16 @@ public class OpsController {
         return ApiResult.ok(opsService.saveCatalog(command));
     }
 
+    @GetMapping("/catalog/actions")
+    public ApiResult<List<OpsService.AiAction>> actions(@RequestParam String enterId, @RequestParam String appCode) {
+        return ApiResult.ok(opsService.listActions(enterId, appCode));
+    }
+
+    @PostMapping("/catalog/actions")
+    public ApiResult<List<OpsService.AiAction>> saveAction(@Valid @RequestBody OpsService.AiAction command) {
+        return ApiResult.ok(opsService.saveAction(command));
+    }
+
     @PostMapping("/catalog/retire")
     public ApiResult<OpsCatalogBoardView> retireCatalog(@Valid @RequestBody RetireOpsCatalogCommand command) {
         return ApiResult.ok(opsService.retireCatalog(command));

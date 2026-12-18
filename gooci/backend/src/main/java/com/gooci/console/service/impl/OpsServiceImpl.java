@@ -384,8 +384,8 @@ public class OpsServiceImpl implements OpsService {
             throw new BusinessException("企业不存在");
         }
         String code = command.getAppCode().trim();
-        if (!code.matches("[A-Za-z0-9_]{2,80}")) {
-            throw new BusinessException("模块代码只允许字母数字下划线");
+        if (!code.matches("[A-Za-z0-9_-]{2,50}")) {
+            throw new BusinessException("模块代码只允许 2–50 位字母、数字、下划线或短横线");
         }
         AppCatalog catalog = appCatalogMapper.lockAny(code);
         if (catalog == null) {
@@ -408,12 +408,8 @@ public class OpsServiceImpl implements OpsService {
         if (name == null || name.isBlank()) {
             throw new BusinessException("应用名称为空");
         }
-        String entry = command.getEntryPath() == null || command.getEntryPath().isBlank()
-                ? "/workbench/ext/" + code
-                : command.getEntryPath().trim();
-        if (!entry.startsWith("/")) {
-            throw new BusinessException("入口路径必须以 / 开头");
-        }
+        String entry = catalogEntry(code, command.getEntryPath() == null || command.getEntryPath().isEmpty()
+                ? catalog.getEntryPath() : command.getEntryPath());
         String target = command.getTargetUrl() == null ? "" : command.getTargetUrl().trim();
         if (!target.isBlank()) {
             checkTarget(code, target);
@@ -502,6 +498,7 @@ public class OpsServiceImpl implements OpsService {
         row.setAppName(command.getAppName().trim());
         row.setAppKind(KIND_CORE);
         row.setVersionText(trimToNull(command.getVersionText()));
+        row.setEntryPath(catalogEntry(code, command.getEntryPath()));
         row.setStatusFlag("draft");
         stampCatalog(row, ops, true);
         appCatalogMapper.insert(row);
@@ -522,8 +519,8 @@ public class OpsServiceImpl implements OpsService {
                 ? enter.getId().replace("-", "").substring(0, 8)
                 : enter.getEnterCode().trim();
         String code = prefix + "_" + shortCode;
-        if (code.length() > 80) {
-            throw new BusinessException("全局应用码过长");
+        if (!code.matches("[A-Za-z0-9_-]{2,50}")) {
+            throw new BusinessException("全局应用码须为 2–50 位字母、数字、下划线或短横线");
         }
         rejectRetiredCode(code);
         if (findCatalog(code) != null) {
@@ -541,6 +538,7 @@ public class OpsServiceImpl implements OpsService {
         row.setAppName(command.getAppName().trim());
         row.setAppKind(KIND_TENANT);
         row.setVersionText(trimToNull(command.getVersionText()));
+        row.setEntryPath(catalogEntry(code, command.getEntryPath()));
         row.setStatusFlag(status);
         row.setTsEnterId(enter.getId());
         stampCatalog(row, ops, true);
@@ -559,6 +557,9 @@ public class OpsServiceImpl implements OpsService {
         }
         if (command.getAppName() != null && !command.getAppName().isBlank()) {
             row.setAppName(command.getAppName().trim());
+        }
+        if (command.getEntryPath() != null) {
+            row.setEntryPath(catalogEntry(row.getAppCode(), command.getEntryPath()));
         }
         if (command.getVersionText() != null) {
             row.setVersionText(trimToNull(command.getVersionText()));
@@ -683,11 +684,122 @@ public class OpsServiceImpl implements OpsService {
         return max + 10;
     }
 
-    private void checkTarget(String appCode, String target) {
-        String deny = ExtTargetSupport.denyReason(target, targetPolicy, localForwardCode(appCode));
-        if (deny != null) {
-            throw new BusinessException(deny);
+    private String catalogEntry(String code, String path) {
+        if (path == null || path.isEmpty()) return "/workbench/ext/" + code;
+        if (path.length() > 200 || !path.matches("/workbench/(ext|app)/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
+                || !path.split("/")[3].equals(code)) {
+            throw new BusinessException("入口须为 /workbench/ext/全局应用码 或 /workbench/app/全局应用码，可追加安全子路径");
         }
+        return path;
+    }
+
+    private void checkTarget(String appCode, String target) {
+        // 老模块有独立启动协议（包括延伟的 ?entry= 和本地转发）。通用地址不继承该例外。
+        if (!com.gooci.console.common.YanweiApps.member(appCode)
+                && !com.gooci.console.common.AiFamily.member(appCode) && !"AI_ZHIGU".equals(appCode)) {
+            java.net.URI uri;
+            try {
+                uri = java.net.URI.create(target);
+            } catch (IllegalArgumentException ex) {
+                throw new BusinessException("服务地址格式无效");
+            }
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
+                    || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || uri.getRawAuthority().endsWith(":") || uri.getHost().endsWith(".")
+                    || uri.getPort() == 0 || uri.getPort() > 65535 || target.length() > 300
+                    || !uri.getRawPath().matches("(/[A-Za-z0-9_-]+)*/?")
+                    || !targetPolicy.allowHosts().contains(uri.getHost().toLowerCase(Locale.ROOT))
+                    || Set.of("localhost", "127.0.0.1", "[::1]").contains(uri.getHost().toLowerCase(Locale.ROOT))) {
+                throw new BusinessException("请填写允许名单内的公网 HTTPS 地址，不含凭据、参数或片段");
+            }
+            String reason = ExtTargetSupport.denyReason(target,
+                    ExtTargetSupport.policy(String.join(",", targetPolicy.allowHosts()), true));
+            if (reason != null) throw new BusinessException(reason);
+            return;
+        }
+        String deny = ExtTargetSupport.denyReason(target, targetPolicy, localForwardCode(appCode));
+        if (deny != null) throw new BusinessException(deny);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate db;
+
+    private EnterRecord actionScope(String enterId, String code, boolean lock) {
+        if (enterId == null || !enterId.matches("[A-Za-z0-9_-]{1,36}")
+                || code == null || !code.matches("[A-Za-z0-9_-]{2,50}")) {
+            throw new BusinessException("请选择有效租户及应用");
+        }
+        EnterRecord enter = requireEnter(enterId);
+        AppCatalog app = lock ? appCatalogMapper.lockAny(code) : findCatalog(code);
+        if (app == null || "1".equals(app.getDeleted()) || !(KIND_CORE.equals(app.getAppKind())
+                || (KIND_TENANT.equals(app.getAppKind()) && enterId.equals(app.getTsEnterId())))) {
+            throw new BusinessException("应用不存在或不属于该企业");
+        }
+        return enter;
+    }
+
+    @Override
+    public List<AiAction> listActions(String enterId, String appCode) {
+        requireOps();
+        actionScope(enterId, appCode, false);
+        return actionRows(enterId, appCode);
+    }
+
+    private List<AiAction> actionRows(String enterId, String appCode) {
+        return db.query("""
+                SELECT action_code,http_method,relative_path,permission,action_type,enabled,revision
+                FROM gooci_console.tm_app_ai_action WHERE ts_enter_id=? AND app_code=? ORDER BY action_code
+                """, (r, n) -> new AiAction(enterId, appCode, r.getString(1), r.getString(2), r.getString(3),
+                        r.getString(4), r.getString(5), r.getBoolean(6), r.getInt(7)), enterId, appCode);
+    }
+
+    @Override
+    @Transactional
+    public List<AiAction> saveAction(AiAction cmd) {
+        OpsUser ops = requireOps();
+        EnterRecord enter = actionScope(cmd.enterId(), cmd.appCode(), true);
+        // Retain descriptive registrations for legacy packages. An enabled action must
+        // use the same closed path namespace that the deployment contract accepts.
+        if (cmd.relativePath() == null || !cmd.relativePath().matches("(/[A-Za-z0-9_-]+)+")
+                || (cmd.enabled() && !cmd.relativePath().matches("/api/mod/actions(/[A-Za-z0-9_-]+)+"))) {
+            throw new BusinessException("启用动作须使用 /api/mod/actions/ 下的安全相对路径");
+        }
+        if (cmd.permission() == null || !("ADMIN".equals(cmd.permission())
+                || cmd.permission().matches("FUNC:[\\p{L}\\p{N}_（）() -]{1,100}")
+                && !cmd.permission().substring(5).isBlank() && cmd.permission().equals(cmd.permission().strip()))) {
+            throw new BusinessException("权限须为 ADMIN 或 FUNC:功能角色名");
+        }
+        if (!("query".equals(cmd.actionType()) && "GET".equals(cmd.httpMethod()))
+                && !("propose".equals(cmd.actionType()) && cmd.httpMethod() != null
+                && Set.of("POST", "PUT", "PATCH", "DELETE").contains(cmd.httpMethod()))) {
+            throw new BusinessException("查询仅允许 GET；写入必须登记为提案");
+        }
+        if (cmd.permission().startsWith("FUNC:") && cmd.enabled() && db.queryForList("""
+                SELECT 1 FROM gooci_console.tm_app_role WHERE ts_enter_id=? AND app_code=?
+                  AND role_kind='FUNC' AND role_name=? AND is_delete='0' FOR SHARE
+                """, cmd.enterId(), cmd.appCode(), cmd.permission().substring(5)).isEmpty()) {
+            throw new BusinessException("该租户应用没有此功能角色");
+        }
+        int changed;
+        if (cmd.revision() == 0) {
+            changed = db.update("""
+                    INSERT INTO gooci_console.tm_app_ai_action
+                        (ts_enter_id,app_code,action_code,http_method,relative_path,permission,action_type,enabled,upd_usr_id)
+                    VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+                    """, cmd.enterId(), cmd.appCode(), cmd.actionCode(), cmd.httpMethod(), cmd.relativePath(),
+                    cmd.permission(), cmd.actionType(), cmd.enabled(), ops.getId());
+        } else {
+            changed = db.update("""
+                    UPDATE gooci_console.tm_app_ai_action SET http_method=?,relative_path=?,permission=?,action_type=?,
+                        enabled=?,revision=revision+1,upd_usr_id=?,upd_time=clock_timestamp()
+                    WHERE ts_enter_id=? AND app_code=? AND action_code=? AND revision=?
+                    """, cmd.httpMethod(), cmd.relativePath(), cmd.permission(), cmd.actionType(), cmd.enabled(),
+                    ops.getId(), cmd.enterId(), cmd.appCode(), cmd.actionCode(), cmd.revision());
+        }
+        if (changed != 1) throw new BusinessException("动作编号已存在或记录已变化，请重新加载");
+        governance.append(ops, enter.getEnterName(), enter.getId(), cmd.revision() == 0 ? "登记 AI 接口"
+                : cmd.enabled() ? "更新 AI 接口" : "停用 AI 接口", cmd.appCode() + ":" + cmd.actionCode(), "成功", null);
+        return actionRows(cmd.enterId(), cmd.appCode());
     }
 
     private boolean localForward(AppOpen open) {
@@ -929,6 +1041,11 @@ public class OpsServiceImpl implements OpsService {
         List<AppCatalog> catalogs = appCatalogMapper.selectList(new LambdaQueryWrapper<AppCatalog>()
                 .orderByAsc(AppCatalog::getAppKind)
                 .orderByAsc(AppCatalog::getShortCode));
+        Map<String, Integer> actionCounts = new HashMap<>();
+        db.query("""
+                SELECT app_code, count(*) FROM gooci_console.tm_app_ai_action
+                GROUP BY app_code
+                """, rs -> { actionCounts.put(rs.getString(1), rs.getInt(2)); });
         OpsCatalogBoardView board = new OpsCatalogBoardView();
         for (AppCatalog cat : catalogs) {
             OpsCatalogRowView row = new OpsCatalogRowView();
@@ -937,21 +1054,15 @@ public class OpsServiceImpl implements OpsService {
             row.setAppName(cat.getAppName());
             row.setAppKind(KIND_TENANT.equals(cat.getAppKind()) ? KIND_TENANT : KIND_CORE);
             row.setVersionText(cat.getVersionText());
+            row.setEntryPath(cat.getEntryPath());
             row.setStatusFlag(cat.getStatusFlag());
             row.setOwnerEnterId(cat.getTsEnterId());
             if (cat.getTsEnterId() != null) {
                 EnterRecord owner = enters.get(cat.getTsEnterId());
-                if (owner != null) {
-                    row.setOwnerEnterName(owner.getEnterName());
-                    cover.add(owner.getId());
-                }
+                if (owner != null) row.setOwnerEnterName(owner.getEnterName());
             }
-            int opened = openCount.getOrDefault(cat.getAppCode(), 0);
-            if (KIND_TENANT.equals(cat.getAppKind()) && cat.getTsEnterId() != null && opened < 1) {
-                opened = 1;
-            }
-            row.setOpenEnterCount(opened);
-            row.setResourceText(resourceText(cat, perms, menus));
+            row.setOpenEnterCount(openCount.getOrDefault(cat.getAppCode(), 0));
+            row.setResourceText(resourceText(cat, perms, menus, actionCounts.getOrDefault(cat.getAppCode(), 0)));
             row.setRegisteredDate(dateOnly(cat.getCrtTime()));
             board.getRows().add(row);
         }
@@ -1001,7 +1112,7 @@ public class OpsServiceImpl implements OpsService {
         }
     }
 
-    private String resourceText(AppCatalog cat, Map<String, Set<String>> perms, List<SysMenu> menus) {
+    private String resourceText(AppCatalog cat, Map<String, Set<String>> perms, List<SysMenu> menus, int actionCount) {
         Set<String> perm = new HashSet<>();
         if (cat.getAppCode() != null && perms.get(cat.getAppCode()) != null) {
             perm.addAll(perms.get(cat.getAppCode()));
@@ -1015,10 +1126,10 @@ public class OpsServiceImpl implements OpsService {
                 menu++;
             }
         }
-        if (menu == 0 && perm.isEmpty()) {
+        if (menu == 0 && perm.isEmpty() && actionCount == 0) {
             return "—";
         }
-        return "菜单 " + menu + " / 权限点 " + perm.size() + " / 接口 0";
+        return "菜单 " + menu + " / 权限点 " + perm.size() + " / AI 接口 " + actionCount;
     }
 
     private boolean menuOf(SysMenu menu, String code) {

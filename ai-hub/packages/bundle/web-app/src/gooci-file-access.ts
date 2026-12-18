@@ -221,11 +221,25 @@ export function registerClassicFiles(ctx: Context, root: string) {
       execute: (args, exec) => exchange(exec, 'publish', args.versionId, { name: args.name, base64: args.base64 }),
     }))
     worker.tools.register(defineTool({
-      name: 'gooci_skill_query', description: '查询 todo.pending、inbox.unread 或 device.list（管理员），limit 1–50，默认 10。',
+      name: 'gooci_skill_query', description: '查询 todo.pending、inbox.unread、device.list（管理员）或 app.actions（已登记动作）。limit 1–50，默认 10。只有 executable=true 可交给 gooci_app_action。',
       parameters: { versionId, operation: required, limit: { type: 'number' } }, output,
       async execute({ versionId, operation, limit }, exec) {
-        if (!['todo.pending', 'inbox.unread', 'device.list'].includes(operation)) throw new Error(denied)
+        if (!['todo.pending', 'inbox.unread', 'device.list', 'app.actions'].includes(operation)) throw new Error(denied)
         return exchange(exec, 'query', versionId, { operation, params: { limit } })
+      },
+    }))
+    worker.tools.register(defineTool({
+      name: 'gooci_app_action',
+      description: '仅使用 app.actions 中 executable=true 的原始编号、版本和方法。argsJson 按 input 传 JSON 对象字符串，? 表示可选。query 只读，propose 只创建待员工确认的提案。不要传身份、凭据、地址或确认指令。',
+      parameters: { versionId, appCode: required, actionCode: required, appVersion: required, actionType: required,
+        revision: { type: 'number', required: true }, method: required, argsJson: required }, output,
+      async execute({ versionId, appCode, actionCode, appVersion, actionType, revision, method, argsJson }, exec) {
+        if ((actionType !== 'query' && actionType !== 'propose') || !Number.isSafeInteger(revision) || revision < 1 ||
+          !(actionType === 'query' ? method === 'GET' : ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) ||
+          Buffer.byteLength(argsJson, 'utf8') > 2048) throw new Error(denied)
+        // Preserve the raw JSON through the gateway so GOOCI rejects duplicate keys and lossy numbers.
+        return exchange(exec, actionType, versionId, { operation: `app.${actionType}`,
+          params: { appCode, actionCode, appVersion, revision, method, args: argsJson } })
       },
     }))
     worker.tools.register(defineTool({
@@ -312,7 +326,7 @@ export function registerClassicFiles(ctx: Context, root: string) {
   // Do not execute unrestricted host commands, delegate to unscoped agents,
   // or enable new tools implicitly in an employee worker.
   const interactive = new Set(['ask_user_question', 'todo_write', 'gooci_run_skill',
-    'gooci_skill_inputs', 'gooci_skill_publish', 'gooci_skill_query', 'gooci_skill_propose'])
+    'gooci_skill_inputs', 'gooci_skill_publish', 'gooci_skill_query', 'gooci_skill_propose', 'gooci_app_action'])
   const supported = (name: string) => interactive.has(name) || fileTools.has(name)
   // Advertise only tools the employee worker can dispatch, also on resumed turns.
   ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {

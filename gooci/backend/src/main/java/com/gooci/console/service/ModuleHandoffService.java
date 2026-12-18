@@ -99,10 +99,17 @@ public class ModuleHandoffService {
 
     private String sign(Map<String, Object> payload) {
         try {
-            String body = Base64.getUrlEncoder().withoutPadding()
-                    .encodeToString(mapper.writeValueAsBytes(payload));
+            return signedBytes(mapper.writeValueAsBytes(payload),secret.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new BusinessException("签发跳转票失败");
+        }
+    }
+
+    static String signedBytes(byte[] payload, byte[] domainKey) {
+        try {
+            String body = Base64.getUrlEncoder().withoutPadding().encodeToString(payload);
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            mac.init(new SecretKeySpec(domainKey, "HmacSHA256"));
             String sig = Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(mac.doFinal(body.getBytes(StandardCharsets.US_ASCII)));
             return body + "." + sig;

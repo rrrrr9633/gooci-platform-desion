@@ -32,6 +32,9 @@ public class AppCatalog extends BaseEntity {
     @TableField("VERSION_TEXT")
     private String versionText;
 
+    @TableField("ENTRY_PATH")
+    private String entryPath;
+
     @TableField("STATUS_FLAG")
     private String statusFlag;
 }

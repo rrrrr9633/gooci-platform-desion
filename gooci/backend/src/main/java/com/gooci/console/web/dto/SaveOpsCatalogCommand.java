@@ -24,6 +24,9 @@ public class SaveOpsCatalogCommand {
     @Size(max = 40, message = "版本过长")
     private String versionText;
 
+    @Size(max = 200, message = "入口路径过长")
+    private String entryPath;
+
     @Size(max = 16, message = "状态不正确")
     private String statusFlag;
 }

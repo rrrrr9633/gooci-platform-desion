@@ -25,4 +25,7 @@ public class CreateOpsCoreAppCommand {
 
     @Size(max = 40, message = "版本过长")
     private String versionText;
+
+    @Size(max = 200, message = "入口路径过长")
+    private String entryPath;
 }
